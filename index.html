@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sobra</title>
+<meta name="description" content="Controle de gastos e metas de economia">
+<meta name="theme-color" content="#e9eff0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1c20" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sobra">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view"></main>
+<nav aria-label="Principal">
+  <button data-tab="month">Mês</button>
+  <button data-tab="goals">Metas</button>
+  <button data-tab="settings">Ajustes</button>
+  <button id="add" class="primary">Lançar</button>
+</nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
