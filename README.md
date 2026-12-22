@@ -12,7 +12,14 @@ Os arquivos precisam estar em um endereço HTTPS (GitHub Pages, por exemplo). De
 - Android (Chrome): menu, "Instalar app" ou "Adicionar à tela inicial".
 - iPhone (Safari): Compartilhar, "Adicionar à Tela de Início". Comece a lançar só depois de instalar: no iPhone o app instalado não enxerga os dados do Safari.
 
-## Como a previsão é calculada
+## Publicar uma mudança
 
-Renda − gastos fixos − gastos variáveis − guardado em metas − (média diária dos variáveis × dias restantes).
-Moradia, Contas, Assinaturas e Educação são fixos e ficam fora da média. Renda e fixos usam o maior valor entre o lançado e o previsto em Ajustes.
+Aumente `VERSION` em `sw.js` e envie para a branch `main`. Sem isso, os celulares continuam na versão antiga.
+
+## Como os cálculos funcionam
+
+- Sobra = renda fixa + extras − gastos fixos − outros gastos − guardado em metas.
+- Renda e gastos fixos entram sozinhos todo mês. Mudanças valem do mês atual em diante.
+- Gasto fixo marcado como previsão (ex.: mercado): os lançamentos da categoria abatem do previsto; só o excedente soma.
+- Previsão do fim do mês = sobra − média diária dos outros gastos × dias restantes.
+- Meta final de renda = valor inicial + toda a renda desde o mês em que a meta foi criada.
