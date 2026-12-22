@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -39,9 +39,14 @@ function say(text, undo) {
 const txItem = t => `<li><button class="row item" data-act="edit" data-id="${esc(t.id)}"><span><b>${esc(t.note || t.cat)}</b><small>${dayName(t.date)}${t.note ? ' · ' + esc(t.cat) : ''}</small></span><span class="${t.type === 'income' ? 'good' : ''}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</span></button></li>`;
 const newest = list => list.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
+// Parcelas: "Bicicleta · Parcela 3/10".
+const planRow = (r, m) => { const n = partNo(r, m), rest = r.parts - n;
+  return `<li><button class="row item" data-act="plan-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${n < 1 ? `${r.parts} parcelas a partir de ${monthName(r.from).toLowerCase()}` : `Parcela ${n}/${r.parts} · ${rest ? 'faltam ' + money(rest * r.amount) : 'última parcela'}`}</small></span><span>− ${money(r.amount)}</span></button></li>`; };
+
 function monthView() {
   const r = summary(state, ym, today());
   const list = newest(state.tx.filter(t => t.date.startsWith(ym)));
+  const plans = activeIn(state.recurring, ym).filter(x => x.parts);
   const flex = n => `flex:${Math.max(0, n)} 0 0`;
   let look = '';
   if (r.current && !r.income) look = `<section class="card look"><p>Comece cadastrando sua renda fixa. Ela entra sozinha todo mês.</p><button class="primary" data-act="rec-new" data-id="income">Cadastrar renda fixa</button></section>`;
@@ -57,9 +62,10 @@ function monthView() {
     <p class="big ${r.left < 0 ? 'bad' : ''}">${money(r.left)}</p>
     <div class="split" aria-hidden="true"><i class="c1" style="${flex(r.fixed)}"></i><i class="c2" style="${flex(r.variable)}"></i><i class="c3" style="${flex(r.saved)}"></i><i class="c4" style="${flex(r.left)}"></i></div>
     <dl><div><dt>Renda${r.extra ? ' (com extras)' : ''}</dt><dd>${money(r.income)}</dd></div>
-    <div><dt><i class="c1"></i>Gastos fixos</dt><dd>${money(r.fixed)}</dd></div>
+    <div><dt><i class="c1"></i>Fixos e parcelas</dt><dd>${money(r.fixed)}</dd></div>
     <div><dt><i class="c2"></i>Outros gastos</dt><dd>${money(r.variable)}</dd></div>
     <div><dt><i class="c3"></i>Guardado em metas</dt><dd>${money(r.saved)}</dd></div></dl></section>${look}
+  ${plans.length ? `<h2>Parcelas do mês</h2><ul class="card list">${plans.map(x => planRow(x, ym)).join('')}</ul>` : ''}
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
   <h2>Lançamentos</h2>${list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
     : `<div class="card empty"><p>Nada lançado neste mês. Toque em Lançar para registrar um gasto do dia a dia ou uma renda extra.</p></div>`}
@@ -103,13 +109,14 @@ function incomeView() {
 }
 
 function fixedView() {
-  const cur = thisMonth(), items = recurringOf('expense'), r = summary(state, cur, today()), env = envelopes(state, cur);
+  const cur = thisMonth(), all = recurringOf('expense'), items = all.filter(x => !x.parts), plans = all.filter(x => x.parts), r = summary(state, cur, today()), env = envelopes(state, cur);
   const planned = activeIn(state.recurring, cur).filter(x => x.kind === 'expense').reduce((a, x) => a + x.amount, 0);
   const usage = x => { if (!x.flex || x.from > cur) return ''; const used = loggedIn(state, cur, x.cat), tot = env[x.cat];
     return `<div class="usage"><div class="bar"><i style="width:${Math.min(100, used / tot * 100)}%"></i></div><p class="small ${used > tot ? 'bad' : 'mute'}">${used > tot ? `Passou ${money(used - tot)} do previsto` : `${money(used)} já lançados, restam ${money(tot - used)}`}</p></div>`; };
   return `<div class="row"><h1>Gastos fixos</h1><button class="soft" data-act="rec-new" data-id="expense">Adicionar</button></div>
   <p class="big">${money(planned)}</p><p class="mute">por mês${r.income && planned ? `, ${Math.round(planned / r.income * 100)}% da renda deste mês` : ''}</p>
-  <div class="top">${items.length ? `<ul class="card list">${items.map(x => recItem(x, usage(x))).join('')}</ul>` : `<div class="card empty"><p>Cadastre aluguel, internet, mercado e outros gastos que se repetem. Eles são descontados sozinhos todo mês.</p><button class="primary" data-act="rec-new" data-id="expense">Adicionar gasto fixo</button></div>`}</div>`;
+  <div class="top">${items.length ? `<ul class="card list">${items.map(x => recItem(x, usage(x))).join('')}</ul>` : `<div class="card empty"><p>Cadastre aluguel, internet, mercado e outros gastos que se repetem. Eles são descontados sozinhos todo mês.</p><button class="primary" data-act="rec-new" data-id="expense">Adicionar gasto fixo</button></div>`}</div>
+  ${plans.length ? `<h2>Parcelados</h2><ul class="card list">${plans.map(x => planRow(x, cur)).join('')}</ul>` : ''}`;
 }
 
 function goalsView() {
@@ -150,9 +157,10 @@ const amount = (name, v = 0, cls = '') => `<input name="${name}" class="${cls}" 
 const cents = el => +(el.value.replace(/\D/g, '').slice(0, 11) || 0);
 document.addEventListener('input', e => {
   if (!e.target.matches('[data-money]')) return;
-  e.target.value = money(cents(e.target));
+  e.target.value = money(cents(e.target)); // roda na captura, antes das dicas do formulário
   e.target.setSelectionRange(99, 99);
-});
+}, true);
+document.addEventListener('input', e => { if (e.target.name === 'parts') e.target.value = e.target.value.replace(/\D/g, ''); }, true);
 // Cursor sempre no fim: digitar antes dos zeros multiplicaria o valor.
 for (const ev of ['focusin', 'click', 'beforeinput']) document.addEventListener(ev, e => {
   const el = e.target;
@@ -173,21 +181,69 @@ function txSheet(t, type = t?.type || 'expense') {
     return all.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${t && t.type === ty && t.cat === c ? 'checked' : ''}><span>${esc(c)}</span></label>`).join(''); };
   const form = openSheet(`<h1>${t ? 'Editar lançamento' : 'Novo lançamento'}</h1>
     <div class="chips two" role="radiogroup" aria-label="Tipo">${[['expense', 'Gasto'], ['income', 'Renda extra']].map(([v, l]) => `<label><input type="radio" name="type" value="${v}" ${v === type ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-    <label><span>Valor</span>${amount('amount', t?.amount, 'amount')}</label>
+    <label><span id="vlabel">Valor</span>${amount('amount', t?.amount, 'amount')}</label>
+    ${t ? '' : `<label id="parts"><span>Quantas parcelas? (deixe 1 se for à vista)</span>${partsInput(1)}</label><p class="small" id="phint" hidden></p>`}
     <fieldset><legend>Categoria</legend><div class="chips" id="cats">${chips(type)}</div></fieldset>
     <label><span>Descrição (opcional)</span><input name="note" maxlength="60" autocomplete="off" value="${esc(t?.note || '')}"></label>
-    <label><span>Data</span><input type="date" name="date" value="${d}"></label>${foot('Salvar', t && 'tx-del')}`, f => {
+    <label><span id="dlabel">Data</span><input type="date" name="date" value="${d}"></label>${foot('Salvar', t && 'tx-del')}`, f => {
     const item = { id: t?.id || uid(), type: f.type.value, amount: cents(f.amount), cat: f.cat.value, note: f.note.value.trim(), date: f.date.value };
     if (!item.amount) return 'Informe o valor.';
     if (!item.cat) return 'Escolha uma categoria.';
     if (!item.date) return 'Informe a data.';
+    if (!t && item.type === 'expense' && f.parts.value !== '1') {
+      const parts = +f.parts.value;
+      if (!(parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
+      if (parts > 1) {
+        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: item.date.slice(0, 7), parts });
+        if (!commit({ ...state, recurring: [...state.recurring, plan] })) return 'Não foi possível salvar.';
+        return say(`${parts} parcelas salvas, até ${monthName(plan.to).toLowerCase()}`);
+      }
+    }
     const ok = commit({ ...state, tx: t ? state.tx.map(x => x.id === t.id ? item : x) : [...state.tx, item] });
     if (!ok) return 'Não foi possível salvar.';
     say(item.date.startsWith(tab === 'month' ? ym : thisMonth()) ? 'Lançamento salvo' : `Salvo em ${monthName(item.date.slice(0, 7))}`);
   });
-  form.querySelectorAll('[name=type]').forEach(r => { r.onchange = () => { form.querySelector('#cats').innerHTML = chips(r.value); }; });
+  form.querySelectorAll('[name=type]').forEach(r => { r.onchange = () => { form.querySelector('#cats').innerHTML = chips(r.value); hint(); }; });
+  const hint = () => {
+    if (t) return;
+    const exp = form.type.value === 'expense', n = +form.parts.value, many = exp && n > 1 && n <= MAX_PARTS;
+    form.querySelector('#parts').hidden = !exp;
+    form.querySelector('#vlabel').textContent = many ? 'Valor de cada parcela' : 'Valor';
+    form.querySelector('#dlabel').textContent = many ? 'Data da primeira parcela' : 'Data';
+    const p = form.querySelector('#phint');
+    p.hidden = !many;
+    if (many) p.textContent = planText(n, cents(form.amount), form.date.value.slice(0, 7));
+  };
+  form.oninput = hint; hint();
   if (!t) form.amount.focus();
   else sheet.dataset.id = t.id;
+}
+
+const partsInput = v => `<input name="parts" inputmode="numeric" autocomplete="off" maxlength="3" value="${v}">`;
+const planText = (n, v, from) => `${n} × ${money(v)} = ${money(n * v)}.${from ? ` Última parcela em ${monthName(shiftMonth(from, n - 1)).toLowerCase()}.` : ''}`;
+
+// Corrige o parcelamento inteiro, inclusive as parcelas que já passaram.
+function planSheet(r) {
+  sheet.dataset.id = r.id;
+  const cats = EXPENSE.includes(r.cat) ? EXPENSE : [...EXPENSE, r.cat];
+  const form = openSheet(`<h1>Editar parcelamento</h1><p class="mute small">A mudança vale para todas as parcelas.</p>
+    <label><span>Descrição</span><input name="rname" maxlength="60" autocomplete="off" value="${esc(r.name)}"></label>
+    <label><span>Valor de cada parcela</span>${amount('amount', r.amount, 'amount')}</label>
+    <label><span>Quantas parcelas?</span>${partsInput(r.parts)}</label><p class="small" id="phint"></p>
+    <label><span>Data da primeira parcela</span><input type="date" name="date" value="${r.from}-01"></label>
+    <fieldset><legend>Categoria</legend><div class="chips">${cats.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${c === r.cat ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></fieldset>
+    ${foot('Salvar', 'plan-del')}`, f => {
+    const parts = +f.parts.value, name = f.rname.value.trim(), v = cents(f.amount);
+    if (!name) return 'Dê uma descrição.';
+    if (!v) return 'Informe o valor.';
+    if (!(Number.isInteger(parts) && parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
+    if (!f.date.value) return 'Informe a data da primeira parcela.';
+    const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value, from: f.date.value.slice(0, 7) });
+    if (!commit({ ...state, recurring: state.recurring.map(x => x.id === r.id ? next : x) })) return 'Não foi possível salvar.';
+    say('Parcelamento salvo');
+  });
+  const hint = () => { form.querySelector('#phint').textContent = +form.parts.value > 0 ? planText(+form.parts.value, cents(form.amount), form.date.value.slice(0, 7)) : ''; };
+  form.oninput = hint; hint();
 }
 
 // Renda fixa ou gasto fixo.
@@ -300,6 +356,12 @@ const actions = {
   },
   'rec-new': kind => recSheet(kind),
   'rec-edit': id => { const r = state.recurring.find(x => x.id === id); recSheet(r.kind, r); },
+  'plan-edit': id => planSheet(state.recurring.find(x => x.id === id)),
+  'plan-del'() {
+    const before = state.recurring;
+    if (commit({ ...state, recurring: before.filter(x => x.id !== sheet.dataset.id) })) say('Parcelamento excluído, com todas as parcelas', () => commit({ ...state, recurring: before }));
+    sheet.close();
+  },
   'rec-del'() {
     const before = state.recurring;
     if (commit({ ...state, recurring: removeRecurring(before, sheet.dataset.id, thisMonth()) })) say('Removido deste mês em diante', () => commit({ ...state, recurring: before }));

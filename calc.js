@@ -20,6 +20,11 @@ export function envelopes(state, ym) {
 }
 export const loggedIn = (state, ym, cat) => sum(state.tx.filter(t => t.type === 'expense' && t.cat === cat && t.date.startsWith(ym)), t => t.amount);
 
+// Parcelamento: item fixo com "parts" parcelas, a primeira no mês "from".
+export const MAX_PARTS = 120;
+export const planItem = (p) => ({ ...p, kind: 'expense', flex: false, to: shiftMonth(p.from, p.parts - 1) });
+export const partNo = (r, ym) => (+ym.slice(0, 4) - +r.from.slice(0, 4)) * 12 + +ym.slice(5, 7) - +r.from.slice(5, 7) + 1;
+
 // Mudar um item fixo vale deste mês em diante; os meses anteriores ficam como estavam.
 export function editRecurring(list, id, patch, cur, newId) {
   return list.flatMap(r => r.id !== id ? [r] : r.from >= cur ? [{ ...r, ...patch }]
@@ -133,7 +138,11 @@ export function parseState(raw, cur = iso(new Date()).slice(0, 7)) {
   return {
     v: 2,
     tx: s.tx.map(t => ({ id: str(t.id), type: kind(t.type), amount: pos(t.amount), cat: str(t.cat), note: str(t.note), date: date(t.date) })),
-    recurring: s.recurring.map(r => ({ id: str(r.id), kind: kind(r.kind), name: str(r.name), amount: pos(r.amount), cat: str(r.cat), flex: r.flex === true, from: month(r.from), to: r.to ? month(r.to) : null })),
+    recurring: s.recurring.map(r => {
+      const item = { id: str(r.id), kind: kind(r.kind), name: str(r.name), amount: pos(r.amount), cat: str(r.cat), flex: r.flex === true, from: month(r.from), to: r.to ? month(r.to) : null };
+      if (r.parts === undefined) return item;
+      return pos(r.parts) > MAX_PARTS || r.kind !== 'expense' ? bad() : planItem({ ...item, parts: r.parts });
+    }),
     goals: s.goals.map(g => ({ id: str(g.id), name: str(g.name), target: pos(g.target), deadline: g.deadline ? date(g.deadline) : null,
       moves: Array.isArray(g.moves) ? g.moves.map(m => ({ id: str(m.id), amount: int(m.amount), date: date(m.date), initial: m.initial === true })) : bad() })),
     incomeGoal: { monthly: nonneg(ig.monthly), final: nonneg(ig.final), base: nonneg(ig.base), from: ig.final ? month(ig.from) : null },

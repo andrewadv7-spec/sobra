@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo } from '../calc.js';
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
 const rec = (kind, amount, cat, from, flex = false) => ({ id: String(n++), kind, name: cat, amount, cat, flex, from, to: null });
@@ -70,4 +70,13 @@ test('virada de ano e validação de backup', () => {
   assert.deepEqual(parseState(JSON.stringify(s)), s);
   s.tx[0].date = '2026-02-31'; assert.throws(() => parseState(s));
   assert.throws(() => parseState('{}'));
+});
+test('parcelas: contam do primeiro ao último mês, numeradas', () => {
+  const s = emptyState(); s.recurring = [planItem({ id: 'p', name: 'Bicicleta', amount: 10000, cat: 'Compras', from: '2026-12', parts: 10 })];
+  assert.equal(s.recurring[0].to, '2027-09');
+  const fixed = m => summary(s, m, '2026-12-10').fixed;
+  assert.deepEqual(['2026-11', '2026-12', '2027-09', '2027-10'].map(fixed), [0, 10000, 10000, 0]);
+  assert.equal(partNo(s.recurring[0], '2026-12'), 1); assert.equal(partNo(s.recurring[0], '2027-09'), 10);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
+  s.recurring[0].parts = 0; assert.throws(() => parseState(s));
 });

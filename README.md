@@ -21,5 +21,6 @@ Aumente `VERSION` em `sw.js` e envie para a branch `main`. Sem isso, os celulare
 - Sobra = renda fixa + extras − gastos fixos − outros gastos − guardado em metas.
 - Renda e gastos fixos entram sozinhos todo mês. Mudanças valem do mês atual em diante.
 - Gasto fixo marcado como previsão (ex.: mercado): os lançamentos da categoria abatem do previsto; só o excedente soma.
+- Parcelamento: item fixo com número de parcelas; termina sozinho na última.
 - Previsão do fim do mês = sobra − média diária dos outros gastos × dias restantes.
 - Meta final de renda = valor inicial + toda a renda desde o mês em que a meta foi criada.
