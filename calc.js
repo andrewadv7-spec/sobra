@@ -95,13 +95,18 @@ export function goalStatus(g, today) {
   const ym = today.slice(0, 7);
   const saved = sum(g.moves, m => m.amount);
   const thisMonth = sum(g.moves.filter(m => !m.initial && m.date.startsWith(ym)), m => m.amount);
-  const r = { saved, pct: Math.max(0, Math.min(100, Math.floor(saved / g.target * 100))), done: saved >= g.target, rest: Math.max(0, g.target - saved), late: false, need: null, needNow: null };
+  const r = { saved, pct: Math.max(0, Math.min(100, Math.floor(saved / g.target * 100))), done: saved >= g.target, rest: Math.max(0, g.target - saved), late: false, need: null, needNow: null, start: null, next: false };
   if (g.deadline && !r.done) {
     if (g.deadline < today) r.late = true;
     else {
       const months = (+g.deadline.slice(0, 4) - +ym.slice(0, 4)) * 12 + +g.deadline.slice(5, 7) - +ym.slice(5, 7) + 1;
-      r.need = Math.ceil((g.target - (saved - thisMonth)) / months);
-      r.needNow = Math.max(0, r.need - thisMonth);
+      // "start": quanto era por mês antes de mexer na meta neste mês.
+      r.start = Math.ceil((g.target - (saved - thisMonth)) / months);
+      r.needNow = Math.max(0, r.start - thisMonth);
+      // "need": o que falta agora dividido pelos meses que restam. Quem já guardou neste
+      // mês cumpriu a vez dele, então a conta segue a partir do próximo.
+      r.next = thisMonth > 0 && months > 1;
+      r.need = Math.ceil(r.rest / (r.next ? months - 1 : months));
     }
   }
   return r;

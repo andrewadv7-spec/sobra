@@ -119,6 +119,13 @@ function fixedView() {
   ${plans.length ? `<h2>Parcelados</h2><ul class="card list">${plans.map(x => planRow(x, cur)).join('')}</ul>` : ''}`;
 }
 
+// Quanto guardar por mês, recalculado a cada valor guardado ou retirado.
+function needText(g, s) {
+  const diff = s.need - s.start;
+  return `Guarde <b class="ink">${money(s.need)}</b> por mês${s.next ? ' a partir de ' + monthName(shiftMonth(thisMonth(), 1)).split(' ')[0].toLowerCase() : ''} até ${longDate(g.deadline)}`
+    + (Math.abs(diff) > 1 ? `<br>${money(Math.abs(diff))} ${diff < 0 ? 'a menos' : 'a mais'} por mês do que no começo de ${monthName(thisMonth()).split(' ')[0].toLowerCase()}` : '');
+}
+
 function goalsView() {
   const t = today(), all = state.goals.map(g => [g, goalStatus(g, t)]);
   const needNow = all.reduce((a, [, s]) => a + (s.needNow || 0), 0);
@@ -133,7 +140,7 @@ function goalsView() {
   ${all.map(([g, s]) => `<section class="card goal"><div class="row"><h2>${esc(g.name)}</h2><b>${s.pct}%</b></div>
     <div class="bar g"><i style="width:${s.pct}%"></i></div>
     <p>${money(s.saved)} <span class="mute">de ${money(g.target)}</span></p>
-    <p class="small ${s.late ? 'bad' : s.done ? 'good' : 'mute'}">${s.done ? 'Meta alcançada' : s.late ? `O prazo venceu em ${longDate(g.deadline)}. Faltam ${money(s.rest)}.` : s.need ? `${money(s.need)} por mês até ${longDate(g.deadline)}` : `Faltam ${money(s.rest)}, sem prazo`}</p>
+    <p class="small ${s.late ? 'bad' : s.done ? 'good' : 'mute'}">${s.done ? 'Meta alcançada' : s.late ? `O prazo venceu em ${longDate(g.deadline)}. Faltam ${money(s.rest)}.` : s.need ? needText(g, s) : `Faltam ${money(s.rest)}, sem prazo`}</p>
     <div class="acts"><button class="primary" data-act="save" data-id="${esc(g.id)}">Guardar</button>${s.saved > 0 ? `<button class="soft" data-act="take" data-id="${esc(g.id)}">Retirar</button>` : ''}<button class="soft" data-act="goal-edit" data-id="${esc(g.id)}">Editar</button></div></section>`).join('')
     || `<div class="card empty"><p>Crie uma meta para juntar dinheiro, com valor e prazo. O app calcula quanto guardar por mês e desconta isso da sua sobra.</p></div>`}`;
 }

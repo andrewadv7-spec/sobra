@@ -53,7 +53,7 @@ test('previsão: começo no meio do mês e média do mês anterior', () => {
 test('metas de economia: valor por mês, concluída e atrasada', () => {
   const g = { target: 120000, deadline: '2027-02-10', moves: [{ amount: 10000, date: '2026-12-02', initial: false }] };
   const r = goalStatus(g, '2026-12-21');
-  assert.equal(r.need, 40000); assert.equal(r.needNow, 30000);
+  assert.equal(r.start, 40000); assert.equal(r.needNow, 30000);
   assert.ok(goalStatus(g, '2027-02-11').late);
   assert.ok(goalStatus({ ...g, target: 10000 }, '2026-12-21').done);
 });
@@ -79,4 +79,16 @@ test('parcelas: contam do primeiro ao último mês, numeradas', () => {
   assert.equal(partNo(s.recurring[0], '2026-12'), 1); assert.equal(partNo(s.recurring[0], '2027-09'), 10);
   assert.deepEqual(parseState(JSON.stringify(s)), s);
   s.recurring[0].parts = 0; assert.throws(() => parseState(s));
+});
+test('valor por mês da meta acompanha o que foi guardado', () => {
+  const goal = (...moves) => ({ target: 2000000, deadline: '2027-08-10', moves: moves.map(([amount, date]) => ({ amount, date, initial: false })) });
+  const need = (g, d = '2026-12-21') => goalStatus(g, d).need;
+  const base = need(goal());
+  assert.equal(base, 222223);
+  assert.equal(need(goal([975000, '2026-12-20'])), 128125);                    // guardou mais: cai
+  assert.ok(need(goal([50000, '2026-12-20'])) > base);                         // guardou menos: sobe
+  assert.ok(Math.abs(need(goal([222223, '2026-12-20'])) - base) <= 1);         // guardou o pedido: igual
+  assert.equal(need(goal([50000, '2026-12-20'])), need(goal([50000, '2026-12-20']), '2027-01-01')); // não pula na virada
+  assert.ok(need(goal(), '2027-01-01') > base);                                // não guardou nada: sobe
+  assert.equal(need({ ...goal([50000, '2027-08-01']) }, '2027-08-02'), 1950000); // último mês
 });
