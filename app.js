@@ -237,7 +237,8 @@ function backupView() {
   <section class="card stack"><p>Seus dados ficam só neste aparelho. Se você desinstalar o app ou trocar de celular sem um backup, eles se perdem.</p>
     <p class="small mute">${state.lastBackup ? 'Último backup: ' + longDate(state.lastBackup) : 'Nenhum backup feito ainda.'}</p>
     <button class="soft" data-act="export" ${broken ? 'disabled' : ''}>Fazer backup</button><button class="soft" data-act="import">Restaurar backup</button>
-    <input type="file" id="file" accept=".json,application/json" hidden></section>`;
+    <input type="file" id="file" accept=".json,application/json" hidden></section>
+  <h2>Começar do zero</h2><section class="card stack"><p>Apaga o que você testou e deixa o app pronto para usar de verdade.</p><button class="soft bad" data-act="reset" ${broken ? 'disabled' : ''}>Escolher o que apagar</button></section>`;
 }
 
 function render() {
@@ -376,6 +377,46 @@ function recSheet(kind, r) {
   // Previsão (ex.: mercado) não tem vencimento.
   const dueShown = () => { if (!inc) form.querySelector('#due').hidden = form.flex.checked; };
   form.onchange = dueShown; dueShown();
+}
+
+// Mudar o valor cria outra versão do item; todas têm o mesmo tipo e nome.
+const sameItem = (x, r) => x.kind === r.kind && !x.parts && x.name === r.name;
+function dropRecurring(recurring, text) {
+  const before = state.recurring;
+  if (commit({ ...state, recurring })) say(text, () => commit({ ...state, recurring: before }));
+}
+function removeSheet(r) {
+  sheet.dataset.id = r.id;
+  const ended = r.to && r.to < thisMonth(), active = state.recurring.some(x => sameItem(x, r) && (!x.to || x.to >= thisMonth()));
+  openSheet(`<h1>${ended ? esc(r.name) : `Excluir ${esc(r.name)}`}</h1>
+    <p>${ended ? `${money(r.amount)} por mês, de ${monthName(r.from).toLowerCase()} a ${monthName(r.to).toLowerCase()}. ${active ? 'Depois disso o valor mudou.' : 'Este item já foi excluído dos meses seguintes.'}` : 'Este item também aparece em meses anteriores. O que você quer fazer?'}</p>
+    <div class="stack">${ended ? '' : '<button type="button" class="soft" data-act="rec-end">Excluir deste mês em diante</button>'}
+    <button type="button" class="soft bad" data-act="rec-wipe">Apagar de todos os meses</button><button class="primary">Cancelar</button></div>`, () => {});
+}
+
+// Começar do zero: apaga só o que estiver marcado.
+function resetSheet() {
+  const box = (n, t, d) => `<label class="check"><input type="checkbox" name="${n}" checked><span><b>${t}</b><br>${d}</span></label>`;
+  openSheet(`<h1>Começar do zero</h1><p>Escolha o que apagar, em todos os meses.</p>
+    ${box('tx', 'Lançamentos', 'Gastos, extras, marcas de pago e sobras movidas.')}
+    ${box('income', 'Renda', 'Renda fixa e metas de renda.')}
+    ${box('fixed', 'Fixos e parcelas', 'Todos os gastos fixos, previstos e parcelamentos.')}
+    ${box('goals', 'Metas de economia', 'As metas e tudo o que foi guardado nelas.')}
+    <p class="mute small">Se quiser guardar uma cópia, cancele e faça um backup antes.</p>
+    <p class="err" role="alert"></p><div class="acts2"><button type="button" class="soft" data-act="close">Cancelar</button><button class="soft bad">Apagar</button></div>`, f => {
+    const on = n => f[n].checked, before = state, clean = emptyState();
+    if (!['tx', 'income', 'fixed', 'goals'].some(on)) return 'Marque pelo menos um item.';
+    const next = { ...state, closed: shiftMonth(thisMonth(), -1),
+      recurring: state.recurring.filter(r => !on(r.kind === 'income' ? 'income' : 'fixed')) };
+    if (on('tx')) Object.assign(next, { tx: [], paid: [], carry: [], adjust: [] });
+    if (on('income')) next.incomeGoal = clean.incomeGoal;
+    if (on('goals')) next.goals = [];
+    // Metas mantidas: o que já foi juntado vira valor inicial, para não descontar de nenhum mês.
+    else if (on('tx')) next.goals = state.goals.map(g => ({ ...g, moves: g.moves.map(m => ({ ...m, initial: true })) }));
+    if (!commit(next)) return 'Não foi possível salvar.';
+    tab = 'month'; ym = thisMonth(); render(); scrollTo(0, 0);
+    say('Dados apagados', () => commit(before));
+  });
 }
 
 function incomeGoalSheet() {
@@ -545,7 +586,7 @@ const actions = {
     sheet.close();
   },
   'rec-new': kind => recSheet(kind),
-  'rec-edit': id => { const r = state.recurring.find(x => x.id === id); if (r.to && r.to < thisMonth()) say('Este item já foi alterado ou encerrado. Edite a versão atual em Fixos.'); else recSheet(r.kind, r); },
+  'rec-edit': id => { const r = state.recurring.find(x => x.id === id); if (r.to && r.to < thisMonth()) removeSheet(r); else recSheet(r.kind, r); },
   pay(id, el) {
     const m = el.dataset.month, k = paidKey(m, id), was = state.paid.includes(k), y = scrollY;
     commit({ ...state, paid: was ? state.paid.filter(x => x !== k) : [...state.paid, k] });
@@ -575,10 +616,17 @@ const actions = {
     sheet.close();
   },
   'rec-del'() {
-    const before = state.recurring;
-    if (commit({ ...state, recurring: removeRecurring(before, sheet.dataset.id, thisMonth()) })) say('Removido deste mês em diante', () => commit({ ...state, recurring: before }));
+    const r = state.recurring.find(x => x.id === sheet.dataset.id);
     sheet.close();
+    if (r.from < thisMonth()) removeSheet(r); else dropRecurring(state.recurring.filter(x => x !== r), 'Excluído');
   },
+  'rec-end': () => { sheet.close(); dropRecurring(removeRecurring(state.recurring, sheet.dataset.id, thisMonth()), 'Excluído deste mês em diante'); },
+  'rec-wipe'() {
+    const r = state.recurring.find(x => x.id === sheet.dataset.id);
+    sheet.close();
+    dropRecurring(state.recurring.filter(x => !sameItem(x, r)), 'Apagado de todos os meses');
+  },
+  reset: resetSheet,
   'income-goal': incomeGoalSheet,
   extra: () => txSheet(null, 'income'),
   pick(id) { picked = id; render(); view.querySelector(`[data-act=pick][data-id="${id}"]`)?.focus({ preventScroll: true }); },

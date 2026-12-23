@@ -75,3 +75,4 @@ input.amount{font-size:32px;font-weight:700;min-height:64px}
 .budgets li{padding:14px 0}.nums{text-align:right}.bar.good i{background:var(--good)}.bar.bad i{background:var(--bad)}
 .foot{margin-top:6px}.foot button{flex:none;font-size:15px}
 dialog h1:focus{outline:none}
+.soft.bad{color:var(--bad)}
