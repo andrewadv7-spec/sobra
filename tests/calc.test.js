@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -150,4 +150,14 @@ test('sobra levada muda de mês sem virar renda', () => {
   assert.equal(incomeOf(s, '2026-06').total, 500000);
   assert.deepEqual(parseState(JSON.stringify(s)), s);
   s.carry[0].to = '2026-05'; assert.throws(() => parseState(s));
+});
+test('andamento da meta: meses, ritmo e chegada', () => {
+  const mv = (amount, date, initial = false) => ({ amount, date, initial });
+  const g = { target: 1500000, moves: [mv(150000, '2026-12-20'), mv(100000, '2026-12-09'), mv(50000, '2026-10-15', true)] };
+  const h = goalHistory(g, '2026-12-23', 10);
+  assert.deepEqual(h.rows.map(r => [r.ym, r.amount, r.total]), [['2026-10', 0, 50000], ['2026-11', 100000, 150000], ['2026-12', 150000, 300000]]);
+  assert.equal(h.pace, 125000); assert.equal(h.eta, '2027-10');
+  assert.equal(goalHistory(g, '2027-01-12', 10).pace, 125000);              // mês novo ainda sem movimento
+  assert.equal(goalHistory(g, '2027-02-12', 10).pace, Math.round(250000 / 3)); // mês fechado sem guardar conta
+  assert.deepEqual(goalHistory({ target: 1, moves: [] }, '2026-12-23', 10).rows, []);
 });

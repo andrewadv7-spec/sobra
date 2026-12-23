@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -197,7 +197,7 @@ function goalsView() {
     <div class="bar g"><i style="width:${s.pct}%"></i></div>
     <p>${money(s.saved)} <span class="mute">de ${money(g.target)}</span></p>
     <p class="small ${s.late ? 'bad' : s.done ? 'good' : 'mute'}">${s.done ? 'Meta alcançada' : s.late ? `O prazo venceu em ${longDate(g.deadline)}. Faltam ${money(s.rest)}.` : s.need ? needText(g, s) : `Faltam ${money(s.rest)}, sem prazo`}</p>
-    <div class="acts"><button class="primary" data-act="save" data-id="${esc(g.id)}">Guardar</button>${s.saved > 0 ? `<button class="soft" data-act="take" data-id="${esc(g.id)}">Retirar</button>` : ''}<button class="soft" data-act="goal-edit" data-id="${esc(g.id)}">Editar</button></div></section>`).join('')
+    <div class="acts"><button class="primary" data-act="save" data-id="${esc(g.id)}">Guardar</button>${s.saved > 0 ? `<button class="soft" data-act="take" data-id="${esc(g.id)}">Retirar</button>` : ''}<button class="soft" data-act="goal-edit" data-id="${esc(g.id)}">Editar</button></div><button class="soft wide progress" data-act="goal-progress" data-id="${esc(g.id)}">Ver andamento</button></section>`).join('')
     || `<div class="card empty"><p>Crie uma meta para juntar dinheiro, com valor e prazo. O app calcula quanto guardar por mês e desconta isso da sua sobra.</p></div>`}`;
 }
 
@@ -403,6 +403,43 @@ function goalSheet(g) {
   });
 }
 
+// Linha do que já foi juntado e, se houver prazo, o caminho que falta até a meta.
+function goalChart(g, h, end) {
+  const W = 340, H = 190, L = 6, R = 334, T = 26, B = 160, n = h.rows.length;
+  const last = Math.max(n, end ? partNo({ from: h.rows[0].ym }, end) : n);
+  const now = h.rows[n - 1].total, top = Math.max(g.target, ...h.rows.map(r => r.total));
+  const x = i => +(L + (R - L) * i / last).toFixed(1), y = v => +(B - (B - T) * Math.max(0, v) / top).toFixed(1);
+  const line = [[0, 0], ...h.rows.map((r, i) => [i + 1, r.total])].map(([i, v]) => `${x(i)},${y(v)}`).join(' ');
+  const nx = x(n), ny = y(now), anchor = nx < 60 ? 'start' : nx > 280 ? 'end' : 'middle';
+  const month = m => `${shortMonth(m)} ${m.slice(0, 4)}`;
+  return `<p class="legend small"><span><i class="c3"></i>Juntado</span>${last > n ? '<span><i class="dash"></i>Caminho até o prazo</span>' : ''}</p>
+  <svg class="gchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${money(now)} juntados de ${money(g.target)}">
+    <line class="ax" x1="${L}" x2="${R}" y1="${y(g.target)}" y2="${y(g.target)}"/><text x="${L}" y="${y(g.target) - 8}">Meta: ${money(g.target)}</text>
+    <line class="ax" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>
+    ${last > n ? `<line class="path" x1="${nx}" y1="${ny}" x2="${x(last)}" y2="${y(g.target)}"/>` : ''}
+    <polygon class="fill" points="${line} ${nx},${B} ${x(0)},${B}"/><polyline class="line" points="${line}"/><circle cx="${nx}" cy="${ny}" r="5"/>
+    <text class="mon" x="${nx}" y="${B + 20}" text-anchor="${anchor}">${month(h.rows[n - 1].ym)}</text>
+    ${last > n && R - nx > 130 ? `<text x="${R}" y="${B + 20}" text-anchor="end">${month(end)}</text>` : ''}</svg>`;
+}
+
+function progressSheet(g) {
+  const s = goalStatus(g, today(), state.startDay), h = goalHistory(g, today(), state.startDay);
+  const end = g.deadline && !s.done && !s.late ? cyc(g.deadline) : null;
+  let pace = '';
+  if (s.done) pace = '<p class="good"><b>Meta alcançada!</b></p>';
+  else if (h.pace > 0) {
+    const late = end && h.eta ? partNo({ from: end }, h.eta) - 1 : 0, months = k => `${k} ${k === 1 ? 'mês' : 'meses'}`;
+    pace = `<p>Você guarda em média <b>${money(h.pace)}</b> por mês.${h.eta ? ` Nesse ritmo, chega lá em <b>${monthName(h.eta).toLowerCase()}</b>${!end ? '.' : late > 0 ? `, <b class="bad">${months(late)} depois do prazo</b>.` : late < 0 ? `, <b class="good">${months(-late)} antes do prazo</b>.` : ', <b class="good">no prazo</b>.'}` : ''}</p>`;
+  } else pace = '<p class="mute">O ritmo aparece quando você guardar o primeiro valor.</p>';
+  const signed = v => v === 0 ? 'Nada guardado' : `${v > 0 ? '+' : '−'} ${money(Math.abs(v))}`;
+  openSheet(`<div><h1>${esc(g.name)}</h1><p class="mute">${money(s.saved)} de ${money(g.target)} (${s.pct}%)${s.done ? '' : `. Faltam ${money(s.rest)}.`}</p></div>
+    ${h.rows.length ? `<div>${goalChart(g, h, end)}</div>` : ''}
+    <div class="stack">${pace}${s.need ? `<p>Para chegar no prazo: <b>${money(s.need)}</b> por mês.</p>` : s.late ? `<p class="bad">O prazo venceu em ${longDate(g.deadline)}.</p>` : ''}</div>
+    ${h.rows.length ? `<div><h2 class="hist">Mês a mês</h2><ul class="cmp">${[...h.rows].reverse().map(r => `<li class="row"><span><b>${monthName(r.ym)}</b><small class="mute">Total: ${money(r.total)}</small></span><span class="small">${r.initial ? `<span class="mute">${money(r.initial)} que já tinha</span>${r.amount ? '<br>' : ''}` : ''}${r.amount || !r.initial ? `<b class="${r.amount > 0 ? 'good' : r.amount < 0 ? 'bad' : 'mute'}">${signed(r.amount)}</b>` : ''}</span></li>`).join('')}</ul></div>` : ''}
+    <button class="primary">Fechar</button>`, () => {});
+  sheet.scrollTop = 0;
+}
+
 function moveSheet(g, sign) {
   const saved = goalStatus(g, today(), state.startDay).saved;
   openSheet(`<h1>${sign > 0 ? 'Guardar em' : 'Retirar de'} ${esc(g.name)}</h1>
@@ -484,6 +521,7 @@ const actions = {
   pick(id) { picked = id; render(); view.querySelector(`[data-act=pick][data-id="${id}"]`)?.focus({ preventScroll: true }); },
   backup() { tab = 'backup'; render(); scrollTo(0, 0); },
   'goal-new': () => goalSheet(),
+  'goal-progress': id => progressSheet(goal(id)),
   'goal-edit': id => goalSheet(goal(id)),
   'goal-del'() {
     const g = goal(sheet.dataset.id);

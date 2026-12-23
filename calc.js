@@ -169,6 +169,33 @@ export function goalStatus(g, today, start) {
   return r;
 }
 
+// Andamento da meta: um registro por mês, do primeiro movimento até o mês atual.
+export function goalHistory(g, today, start) {
+  const cur = cycleOf(today, start), out = { rows: [], pace: 0, eta: null };
+  if (!g.moves.length) return out;
+  const months = g.moves.map(m => cycleOf(m.date, start));
+  let total = 0;
+  for (let ym = months.reduce((a, b) => (b < a ? b : a), cur); ym <= cur; ym = shiftMonth(ym, 1)) {
+    const own = g.moves.filter((_, i) => months[i] === ym);
+    const initial = sum(own.filter(m => m.initial), m => m.amount), amount = sum(own.filter(m => !m.initial), m => m.amount);
+    total += initial + amount;
+    out.rows.push({ ym, initial, amount, total });
+  }
+  // Ritmo: média guardada por mês desde o primeiro valor guardado. O mês atual só entra
+  // se já teve movimento, para não derrubar a média antes de ele acabar.
+  const from = out.rows.findIndex(r => r.amount !== 0);
+  if (from >= 0) {
+    let used = out.rows.slice(from);
+    if (used.length > 1 && used.at(-1).amount === 0) used = used.slice(0, -1);
+    out.pace = Math.round(sum(used, r => r.amount) / used.length);
+  }
+  if (total < g.target && out.pace > 0) {
+    const n = Math.ceil((g.target - total) / out.pace);
+    if (n <= 600) out.eta = shiftMonth(cur, n);
+  }
+  return out;
+}
+
 export const DEFAULT_START = 10;
 export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], carry: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
 
