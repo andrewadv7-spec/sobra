@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory, upcoming, lastMonth, dueSoon } from './calc.js';
+import { EXPENSE, INCOME, FIXED, budgets, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory, upcoming, lastMonth, dueSoon } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -56,7 +56,7 @@ function closingCard() {
   if (!c) return '';
   const name = onlyMonth(c.ym);
   if (c.left < 0) return `<section class="card look closing"><h2>${name} fechou</h2><p>Faltaram <b class="bad">${money(-c.left)}</b>: os gastos passaram da renda.</p><div class="acts"><button class="soft" data-act="close-skip">Entendi</button></div></section>`;
-  return `<section class="card look closing"><h2>${name} fechou</h2><p>Sobraram <b>${money(c.left)}</b>. Guarde em uma meta ou traga para este mês.</p>
+  return `<section class="card look closing"><h2>${name} fechou</h2><p>Sobraram <b>${money(c.left)}</b>${c.unused ? `, já com ${money(c.unused)} de gastos previstos que você não usou` : ''}. Guarde em uma meta ou traga para este mês.</p>
     <div class="acts"><button class="primary" data-act="surplus" data-id="${c.ym}">Usar a sobra</button><button class="soft" data-act="close-skip">Deixar lá</button></div></section>`;
 }
 
@@ -88,6 +88,20 @@ function billsSection(m, current) {
   const open = soon.reduce((a, i) => a + (i.paid ? 0 : i.r.amount), 0);
   return `${html}<h2>Vencem antes de você receber</h2><p class="under">${open ? `Separe <b>${money(open)}</b>. São contas de ${name}, então ainda não saíram da sobra deste mês.` : `<span class="good">Tudo pago.</span> São contas de ${name}.`}</p>
   <ul class="card list bills">${soon.map(i => billRow(i, next, true, true)).join('')}</ul>`;
+}
+
+// Gastos previstos (mercado, lazer): quanto já foi usado e o que resta.
+function budgetSection(m, current) {
+  const list = m > thisMonth() ? [] : budgets(state, m);
+  if (!list.length) return '';
+  const where = a => { const g = a.goal && goal(a.goal); return a.to ? 'o previsto de ' + a.to : g ? 'a meta ' + g.name : 'a sobra do mês'; };
+  return `<h2>Gastos previstos</h2><ul class="card list budgets">${list.map(b => {
+    const over = b.rest < 0, color = over ? 'bad' : 'good', full = b.planned ? Math.min(100, b.used / b.planned * 100) : b.used ? 100 : 0;
+    const status = over ? `Passou ${money(-b.rest)}` : !b.rest ? 'Usou tudo' : current ? `Restam ${money(b.rest)}` : `Sobraram ${money(b.rest)}`;
+    return `<li><div class="row"><b>${esc(b.name)}</b><span class="nums"><b class="${color}">${money(b.used)}</b> <span class="mute">de ${money(b.planned)}</span></span></div>
+      <div class="bar ${color}"><i style="width:${full}%"></i></div>
+      <div class="row foot"><span class="small ${over ? 'bad' : 'mute'}">${status}</span>${current && b.rest > 0 ? `<button class="soft" data-act="direct" data-id="${esc(b.cat)}">Direcionar</button>` : ''}</div>
+      ${b.moved.map(a => `<div class="row foot"><span class="small mute">${money(a.amount)} para ${esc(where(a))}</span>${current ? `<button class="small" data-act="direct-del" data-id="${esc(a.id)}">Desfazer</button>` : ''}</div>`).join('')}</li>`; }).join('')}</ul>`;
 }
 
 function compareSection(m) {
@@ -136,6 +150,7 @@ function monthView() {
     ${!r.current && !future && r.left > 0 ? `<button class="primary wide use" data-act="surplus" data-id="${ym}">Usar essa sobra</button>` : ''}</section>${look}
   ${carrySection(ym)}
   ${billsSection(ym, r.current)}
+  ${budgetSection(ym, r.current)}
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
   ${compareSection(ym)}
   ${future && !list.length ? '' : `<h2>Lançamentos</h2>`}${future && !list.length ? '' : list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
@@ -144,7 +159,7 @@ function monthView() {
 }
 
 const recurringOf = kind => state.recurring.filter(r => r.kind === kind && (!r.to || r.to >= thisMonth())).sort((a, b) => b.amount - a.amount);
-const recItem = (r, extra = '') => `<li><button class="row item" data-act="rec-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${r.from > thisMonth() ? 'A partir de ' + monthName(r.from).toLowerCase() : r.kind === 'income' ? 'Todo mês' : esc(r.cat) + (r.due && !r.flex ? ` · vence dia ${r.due}` : '')}</small></span><span>${money(r.amount)}</span></button>${extra}</li>`;
+const recItem = r => `<li><button class="row item" data-act="rec-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${r.from > thisMonth() ? 'A partir de ' + monthName(r.from).toLowerCase() : r.kind === 'income' ? 'Todo mês' : esc(r.cat) + (r.flex ? ' · previsão' : r.due ? ` · vence dia ${r.due}` : '')}</small></span><span>${money(r.amount)}</span></button></li>`;
 
 function chart() {
   const cur = thisMonth(), goal = state.incomeGoal.monthly;
@@ -180,13 +195,11 @@ function incomeView() {
 }
 
 function fixedView() {
-  const cur = thisMonth(), all = recurringOf('expense'), items = all.filter(x => !x.parts), plans = all.filter(x => x.parts), r = summary(state, cur, today()), env = envelopes(state, cur);
+  const cur = thisMonth(), all = recurringOf('expense'), items = all.filter(x => !x.parts), plans = all.filter(x => x.parts), r = summary(state, cur, today());
   const planned = activeIn(state.recurring, cur).filter(x => x.kind === 'expense').reduce((a, x) => a + x.amount, 0);
-  const usage = x => { if (!x.flex || x.from > cur) return ''; const used = loggedIn(state, cur, x.cat), tot = env[x.cat];
-    return `<div class="usage"><div class="bar"><i style="width:${Math.min(100, used / tot * 100)}%"></i></div><p class="small ${used > tot ? 'bad' : 'mute'}">${used > tot ? `Passou ${money(used - tot)} do previsto` : `${money(used)} já lançados, restam ${money(tot - used)}`}</p></div>`; };
   return `<div class="row"><h1>Gastos fixos</h1><button class="soft" data-act="rec-new" data-id="expense">Adicionar</button></div>
   <p class="big">${money(planned)}</p><p class="mute">por mês${r.income && planned ? `, ${Math.round(planned / r.income * 100)}% da renda deste mês` : ''}</p>
-  <div class="top">${items.length ? `<ul class="card list">${items.map(x => recItem(x, usage(x))).join('')}</ul>` : `<div class="card empty"><p>Cadastre aluguel, internet, mercado e outros gastos que se repetem. Eles são descontados sozinhos todo mês.</p><button class="primary" data-act="rec-new" data-id="expense">Adicionar gasto fixo</button></div>`}</div>
+  <div class="top">${items.length ? `<ul class="card list">${items.map(x => recItem(x)).join('')}</ul>` : `<div class="card empty"><p>Cadastre aluguel, internet, mercado e outros gastos que se repetem. Eles são descontados sozinhos todo mês.</p><button class="primary" data-act="rec-new" data-id="expense">Adicionar gasto fixo</button></div>`}</div>
   ${plans.length ? `<h2>Parcelados</h2><ul class="card list">${plans.map(x => planRow(x, cur)).join('')}</ul>` : ''}
   ${all.length ? `<h2>Próximos meses</h2><ul class="card list">${upcoming(state, cur, 6).map(u => `<li><button class="row item" data-act="goto" data-id="${u.ym}"><span><b>${monthName(u.ym)}</b><small>${u.parts ? money(u.parts) + ' em parcelas' : 'Sem parcelas'}${u.ending.length ? `<br>Última parcela: ${esc(u.ending.join(', '))}` : ''}</small></span><span>${money(u.total)}</span></button></li>`).join('')}</ul><p class="mute small note">Total de fixos e parcelas de cada mês. Toque em um mês para ver as contas.</p>` : ''}`;
 }
@@ -398,6 +411,28 @@ function surplusSheet(from) {
   });
 }
 
+// Tira do previsto o que não vai ser usado e manda para outro lugar.
+function directSheet(cat) {
+  const cur = thisMonth(), all = budgets(state, cur), b = all.find(x => x.cat === cat);
+  const options = [...openGoals().map(g => ['g:' + g.id, `Meta: ${g.name}`]), ...all.filter(x => x.cat !== cat).map(x => ['c:' + x.cat, `Previsto: ${x.name}`]), ['', 'Sobra do mês']];
+  openSheet(`<h1>Direcionar de ${esc(b.name)}</h1><p class="mute small">Restam ${money(b.rest)} do previsto. O que você direcionar sai do previsto só neste mês.</p>
+    <label><span>Valor</span>${amount('amount', b.rest, 'amount')}</label>
+    <fieldset><legend>Para onde vai</legend><div class="chips">${options.map(([v, l], i) => `<label><input type="radio" name="dest" value="${esc(v)}" ${i ? '' : 'checked'}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>${foot('Direcionar')}`, f => {
+    const v = cents(f.amount), dest = f.dest.value, id = dest.slice(2);
+    if (!v) return 'Informe o valor.';
+    if (v > b.rest) return `Restam ${money(b.rest)} neste previsto.`;
+    const a = { id: uid(), ym: cur, from: cat, amount: v, to: dest[0] === 'c' ? id : null, goal: null, move: null };
+    const next = { ...state };
+    if (dest[0] === 'g') {
+      Object.assign(a, { goal: id, move: uid() });
+      next.goals = state.goals.map(g => g.id === id ? { ...g, moves: [...g.moves, { id: a.move, amount: v, date: today(), initial: false }] } : g);
+    }
+    next.adjust = [...state.adjust, a];
+    if (!commit(next)) return 'Não foi possível salvar.';
+    say(`${money(v)} direcionados`);
+  });
+}
+
 function goalSheet(g) {
   if (g) sheet.dataset.id = g.id;
   const moves = g ? [...g.moves].sort((a, b) => b.date.localeCompare(a.date)) : [];
@@ -515,6 +550,13 @@ const actions = {
     view.querySelector(`[data-act=pay][data-month="${m}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   },
   surplus: surplusSheet,
+  direct: directSheet,
+  'direct-del'(id) {
+    const a = state.adjust.find(x => x.id === id), before = { adjust: state.adjust, goals: state.goals };
+    const goals = state.goals.map(g => g.id === a.goal ? { ...g, moves: g.moves.filter(m => m.id !== a.move) } : g);
+    if (goals.some(g => g.id === a.goal && g.moves.reduce((t, m) => t + m.amount, 0) < 0)) return say('Esse valor já foi retirado da meta.');
+    if (commit({ ...state, goals, adjust: state.adjust.filter(x => x !== a) })) say('O valor voltou para o previsto', () => commit({ ...state, ...before }));
+  },
   'carry-del'(id) {
     const before = state.carry;
     if (commit({ ...state, carry: before.filter(c => c.id !== id) })) say('A sobra voltou para o mês de origem', () => commit({ ...state, carry: before }));

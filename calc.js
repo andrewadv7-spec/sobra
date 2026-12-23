@@ -23,6 +23,11 @@ export const activeIn = (list, ym) => list.filter(r => r.from <= ym && (!r.to ||
 export function envelopes(state, ym) {
   const env = {};
   for (const r of activeIn(state.recurring, ym)) if (r.kind === 'expense' && r.flex) env[r.cat] = (env[r.cat] || 0) + r.amount;
+  // Valores direcionados: saem do previsto de uma categoria e podem reforçar o de outra.
+  for (const a of state.adjust) if (a.ym === ym) {
+    if (a.from in env) env[a.from] = Math.max(0, env[a.from] - a.amount);
+    if (a.to in env) env[a.to] += a.amount;
+  }
   return env;
 }
 export const loggedIn = (state, ym, cat) => sum(state.tx.filter(t => t.type === 'expense' && t.cat === cat && cycleOf(t.date, state.startDay) === ym), t => t.amount);
@@ -31,6 +36,15 @@ export const loggedIn = (state, ym, cat) => sum(state.tx.filter(t => t.type === 
 export const MAX_PARTS = 120;
 export const planItem = (p) => ({ ...p, kind: 'expense', flex: false, to: shiftMonth(p.from, p.parts - 1) });
 export const partNo = (r, ym) => (+ym.slice(0, 4) - +r.from.slice(0, 4)) * 12 + +ym.slice(5, 7) - +r.from.slice(5, 7) + 1;
+
+// Previsto x usado por categoria.
+export function budgets(state, ym) {
+  const items = activeIn(state.recurring, ym).filter(r => r.kind === 'expense' && r.flex);
+  return Object.entries(envelopes(state, ym)).map(([cat, planned]) => {
+    const used = loggedIn(state, ym, cat);
+    return { cat, name: [...new Set(items.filter(r => r.cat === cat).map(r => r.name))].join(', '), planned, used, rest: planned - used, moved: state.adjust.filter(a => a.ym === ym && a.from === cat) };
+  }).sort((a, b) => b.planned - a.planned);
+}
 
 // Mudar um item fixo vale deste mês em diante; os meses anteriores ficam como estavam.
 export function editRecurring(list, id, patch, cur, newId) {
@@ -80,14 +94,21 @@ export function summary(state, ym, today) {
   const add = (c, v) => { cats[c] = (cats[c] || 0) + v; };
   let fixed = 0, variable = 0;
   for (const r of activeIn(state.recurring, ym)) if (r.kind === 'expense' && !r.flex) { fixed += r.amount; add(r.cat, r.amount); }
-  for (const [c, planned] of Object.entries(env)) { const v = Math.max(planned, loggedIn(state, ym, c)); fixed += v; add(c, v); }
+  // Previsto fica reservado enquanto o mês corre; depois que ele fecha, vale só o que foi usado.
+  const past = ym < cycleOf(today, start);
+  let unused = 0;
+  for (const [c, planned] of Object.entries(env)) {
+    const used = loggedIn(state, ym, c), v = past ? used : Math.max(planned, used);
+    if (past) unused += Math.max(0, planned - used);
+    fixed += v; if (v) add(c, v);
+  }
   for (const t of state.tx) if (t.type === 'expense' && cycleOf(t.date, start) === ym && !(t.cat in env)) { variable += t.amount; add(t.cat, t.amount); }
   // "initial" é o que já existia antes de criar a meta: não sai do mês.
   const saved = sum(state.goals.flatMap(g => g.moves).filter(m => !m.initial && cycleOf(m.date, start) === ym), m => m.amount);
   // Sobra levada de um mês para outro: não é renda, só muda de mês.
   const carriedIn = sum(state.carry.filter(c => c.to === ym), c => c.amount), carriedOut = sum(state.carry.filter(c => c.from === ym), c => c.amount);
   const left = inc.total + carriedIn - carriedOut - fixed - variable - saved;
-  const out = { income: inc.total, incomeFixed: inc.fixed, extra: inc.extra, fixed, variable, saved, carriedIn, carriedOut, left, current: ym === cycleOf(today, start), forecast: null, perDay: null,
+  const out = { income: inc.total, incomeFixed: inc.fixed, extra: inc.extra, fixed, variable, saved, carriedIn, carriedOut, left, unused, current: ym === cycleOf(today, start), forecast: null, perDay: null,
     cats: Object.entries(cats).sort((a, b) => b[1] - a[1]) };
   if (out.current && inc.total + carriedIn > 0) {
     const daysLeft = daysBetween(today, cycleEnd(ym, start)), prev = shiftMonth(ym, -1); // contando hoje
@@ -135,7 +156,7 @@ export function closing(state, today) {
   const prev = shiftMonth(cycleOf(today, state.startDay), -1);
   if (!state.closed || state.closed >= prev) return null;
   const r = summary(state, prev, today);
-  return r.income > 0 && r.left !== 0 ? { ym: prev, left: r.left } : null;
+  return r.income > 0 && r.left !== 0 ? { ym: prev, left: r.left, unused: r.unused } : null;
 }
 
 // Compara os gastos lançados com os do mês anterior. No mês atual, só até o mesmo dia do ciclo.
@@ -214,7 +235,7 @@ export function goalHistory(g, today, start) {
 }
 
 export const DEFAULT_START = 10;
-export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], dueByCalendar: true, carry: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
+export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], dueByCalendar: true, carry: [], adjust: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
 
 // A versão 1 guardava só dois totais previstos. Viram itens fixos; se o mês atual já
 // tem lançamentos equivalentes, começam no mês seguinte para não contar em dobro.
@@ -265,6 +286,7 @@ export function parseState(raw, cur = cycleOf(iso(new Date()), DEFAULT_START)) {
     incomeGoal: { monthly: nonneg(ig.monthly), final: nonneg(ig.final), base: nonneg(ig.base), from: ig.final ? month(ig.from) : null },
     paid: s.paid === undefined ? [] : Array.isArray(s.paid) ? s.paid.map(str) : bad(),
     carry: s.carry === undefined ? [] : Array.isArray(s.carry) ? s.carry.map(c => month(c.from) < month(c.to) ? { id: str(c.id), from: c.from, to: c.to, amount: pos(c.amount) } : bad()) : bad(),
+    adjust: s.adjust === undefined ? [] : Array.isArray(s.adjust) ? s.adjust.map(a => ({ id: str(a.id), ym: month(a.ym), from: str(a.from), amount: pos(a.amount), to: a.to ? str(a.to) : null, goal: a.goal ? str(a.goal) : null, move: a.move ? str(a.move) : null })) : bad(),
     closed: s.closed ? month(s.closed) : null, // último mês com fechamento já tratado
     lastBackup: s.lastBackup ? date(s.lastBackup) : null,
   };

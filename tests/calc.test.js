@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory, upcoming, lastMonth, dueSoon } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory, upcoming, lastMonth, dueSoon, budgets } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -112,7 +112,7 @@ test('fechamento aparece uma vez, com a sobra do mês anterior', () => {
   const s = { ...emptyState(), closed: '2026-11' }; s.recurring = [rec('income', 100000, 'Renda', '2026-12')];
   s.tx = [tx('expense', 30000, 'Lazer', '2027-01-09')];
   assert.equal(closing(s, '2027-01-09'), null);
-  assert.deepEqual(closing(s, '2027-01-10'), { ym: '2026-12', left: 70000 });
+  assert.deepEqual(closing(s, '2027-01-10'), { ym: '2026-12', left: 70000, unused: 0 });
   s.goals = [{ moves: [{ amount: 70000, date: '2027-01-09', initial: false }] }];
   assert.equal(closing(s, '2027-01-10'), null);
   assert.equal(summary(s, '2027-01', '2027-01-10').left, 100000);
@@ -180,4 +180,19 @@ test('próximos meses somam fixos e parcelas ainda ativas', () => {
   assert.equal(lastMonth(s, '2026-06'), '2027-06');
   s.recurring.push(planItem({ id: 'q', name: 'x', amount: 1, cat: 'Outros', from: '2026-06', parts: 24 }));
   assert.equal(lastMonth(s, '2026-06'), '2028-05');
+});
+test('previsto: direcionar libera o valor e o mês fechado conta só o usado', () => {
+  const s = base(); s.recurring.push(rec('expense', 50000, 'Mercado', '2026-06', true), rec('expense', 20000, 'Lazer', '2026-06', true));
+  s.tx = [tx('expense', 40000, 'Mercado', '2026-06-05'), tx('expense', 25000, 'Lazer', '2026-06-06')];
+  const left = (m, d) => summary(s, m, d).left;
+  assert.equal(left('2026-06', '2026-06-20'), 500000 - 150000 - 50000 - 25000);
+  assert.deepEqual(budgets(s, '2026-06').map(b => b.rest), [10000, -5000]);
+  const closed = summary(s, '2026-06', '2026-07-01');
+  assert.equal(closed.left, 500000 - 150000 - 65000); assert.equal(closed.unused, 10000);
+  s.adjust = [{ id: 'a', ym: '2026-06', from: 'Mercado', amount: 10000, to: null, goal: null, move: null }];
+  assert.equal(left('2026-06', '2026-06-20'), 500000 - 150000 - 40000 - 25000);
+  s.adjust[0].to = 'Lazer';
+  assert.deepEqual(budgets(s, '2026-06').map(b => [b.cat, b.planned, b.rest]), [['Mercado', 40000, 0], ['Lazer', 30000, 5000]]);
+  assert.equal(budgets(s, '2026-07')[0].planned, 50000);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
 });

@@ -22,7 +22,7 @@ Aumente `VERSION` em `sw.js` e envie para a branch `main`. Sem isso, os celulare
 - Contas com vencimento seguem o mês do calendário (02/12 é de dezembro). As do mês seguinte que vencem antes do pagamento aparecem também como aviso no mês atual.
 - Sobra = renda fixa + extras − gastos fixos − outros gastos − guardado em metas.
 - Renda e gastos fixos entram sozinhos todo mês. Mudanças valem do mês atual em diante.
-- Gasto fixo marcado como previsão (ex.: mercado): os lançamentos da categoria abatem do previsto; só o excedente soma.
+- Gasto fixo marcado como previsão (ex.: mercado): os lançamentos da categoria abatem do previsto; só o excedente soma. Quando o mês fecha, conta só o que foi usado, e o resto entra na sobra. Durante o mês, o que não for usado pode ser direcionado.
 - Parcelamento: item fixo com número de parcelas; termina sozinho na última.
 - Fechamento: a sobra guardada pelo aviso do dia de recebimento entra na meta com a data do último dia do mês que fechou.
 - Marcar uma conta como paga não muda a sobra: ela já foi descontada.
