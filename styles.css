@@ -58,3 +58,4 @@ input.amount{font-size:32px;font-weight:700;min-height:64px}
 .months{display:flex;margin-top:6px;font-size:13px;color:var(--mute)}.months span{flex:1;text-align:center}.months .on{color:var(--ink);font-weight:700}
 .pickinfo{margin-top:14px}
 .ink{color:var(--ink)}
+.monthbar div{text-align:center}

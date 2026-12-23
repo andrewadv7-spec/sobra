@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -13,15 +13,19 @@ const monthName = ym => { const s = asDate(ym + '-01').toLocaleDateString('pt-BR
 const dayName = d => d === today() ? 'Hoje' : asDate(d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' });
 const shortMonth = m => asDate(m + '-01').toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
 const compact = c => c >= 100000 ? (c / 100000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(c / 100).toLocaleString('pt-BR');
-const thisMonth = () => today().slice(0, 7);
+const cyc = d => cycleOf(d, state.startDay);
+const thisMonth = () => cyc(today());
+const shortDate = d => asDate(d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+const period = m => state.startDay === 1 ? '' : `${shortDate(cycleStart(m, state.startDay))} a ${shortDate(cycleEnd(m, state.startDay))}`;
 const longDate = d => asDate(d).toLocaleDateString('pt-BR');
 
-let state = emptyState(), broken = false, tab = 'month', ym = today().slice(0, 7), lastDay = today(), picked = null;
+let state = emptyState(), broken = false, tab = 'month', ym, lastDay = today(), picked = null;
 try { const raw = localStorage.getItem(KEY); if (raw) state = parseState(raw); }
 catch { broken = true; } // não sobrescreve dados que não conseguimos ler
+ym = thisMonth();
 
 function commit(next) {
-  if (broken) { say('Os dados salvos estão ilegíveis. Restaure um backup em Mês, no fim da tela.'); return false; }
+  if (broken) { say('Os dados salvos estão ilegíveis. Restaure um backup em Ajustes, no fim da tela Mês.'); return false; }
   try { localStorage.setItem(KEY, JSON.stringify(next)); }
   catch { say('Não foi possível salvar neste aparelho.'); return false; }
   state = next; render(); return true;
@@ -45,19 +49,20 @@ const planRow = (r, m) => { const n = partNo(r, m), rest = r.parts - n;
 
 function monthView() {
   const r = summary(state, ym, today());
-  const list = newest(state.tx.filter(t => t.date.startsWith(ym)));
+  const list = newest(state.tx.filter(t => cyc(t.date) === ym));
   const plans = activeIn(state.recurring, ym).filter(x => x.parts);
   const flex = n => `flex:${Math.max(0, n)} 0 0`;
+  const end = cycleEnd(ym, state.startDay), wait = Math.round((asDate(end) - asDate(today())) / 864e5) + 1;
   let look = '';
   if (r.current && !r.income) look = `<section class="card look"><p>Comece cadastrando sua renda fixa. Ela entra sozinha todo mês.</p><button class="primary" data-act="rec-new" data-id="income">Cadastrar renda fixa</button></section>`;
   else if (r.current) {
-    look = r.perDay > 0 ? `<p>Dá para gastar até <b>${money(r.perDay)}</b> por dia até o fim do mês.</p>` : `<p class="bad">Não há mais folga para gastar neste mês.</p>`;
+    look = r.perDay > 0 ? `<p>Dá para gastar até <b>${money(r.perDay)}</b> por dia até ${shortDate(end)}. ${wait === 1 ? 'Você recebe amanhã.' : `Faltam ${wait} dias para você receber.`}</p>` : `<p class="bad">Não há mais folga para gastar neste mês.</p>`;
     look += r.forecast === null ? '' : r.forecast >= 0 ? `<p>No ritmo atual, o mês fecha com <b>${money(r.forecast)}</b> sobrando.</p>`
-      : `<p>No ritmo atual, vão <b class="bad">faltar ${money(-r.forecast)}</b> até o fim do mês.</p>`;
+      : `<p>No ritmo atual, vão <b class="bad">faltar ${money(-r.forecast)}</b> até ${shortDate(end)}.</p>`;
     look = `<section class="card look">${look}</section>`;
   }
   const max = r.cats[0]?.[1] || 1;
-  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><h1>${monthName(ym)}</h1><button data-act="next" aria-label="Próximo mês" ${ym >= thisMonth() ? 'disabled' : ''}>›</button></div>
+  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><div><h1>${monthName(ym)}</h1><p class="small mute">${period(ym)}</p></div><button data-act="next" aria-label="Próximo mês" ${ym >= thisMonth() ? 'disabled' : ''}>›</button></div>
   <section class="card"><p class="mute">${r.current ? 'Ainda sobra' : 'Sobrou no mês'}</p>
     <p class="big ${r.left < 0 ? 'bad' : ''}">${money(r.left)}</p>
     <div class="split" aria-hidden="true"><i class="c1" style="${flex(r.fixed)}"></i><i class="c2" style="${flex(r.variable)}"></i><i class="c3" style="${flex(r.saved)}"></i><i class="c4" style="${flex(r.left)}"></i></div>
@@ -69,7 +74,7 @@ function monthView() {
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
   <h2>Lançamentos</h2>${list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
     : `<div class="card empty"><p>Nada lançado neste mês. Toque em Lançar para registrar um gasto do dia a dia ou uma renda extra.</p></div>`}
-  <button class="soft wide" data-act="backup">Backup dos dados</button>`;
+  <button class="soft wide" data-act="backup">Ajustes e backup</button>`;
 }
 
 const recurringOf = kind => state.recurring.filter(r => r.kind === kind && (!r.to || r.to >= thisMonth())).sort((a, b) => b.amount - a.amount);
@@ -91,7 +96,7 @@ function chart() {
 
 function incomeView() {
   const cur = thisMonth(), now = incomeOf(state, cur), g = state.incomeGoal, f = incomeGoalStatus(state, today());
-  const fixed = recurringOf('income'), extras = newest(state.tx.filter(t => t.type === 'income' && t.date.startsWith(cur)));
+  const fixed = recurringOf('income'), extras = newest(state.tx.filter(t => t.type === 'income' && cyc(t.date) === cur));
   const mp = g.monthly ? Math.min(100, Math.floor(now.total / g.monthly * 100)) : 0;
   const goals = !g.monthly && !g.final ? `<div class="card empty"><p>Defina quanto quer ganhar por mês e o total que quer alcançar. O app acompanha os dois.</p><button class="primary" data-act="income-goal">Definir metas</button></div>`
     : `<section class="card">${g.monthly ? `<div class="row"><span>Meta mensal</span><b>${mp}%</b></div><div class="bar"><i style="width:${mp}%"></i></div>
@@ -122,14 +127,14 @@ function fixedView() {
 // Quanto guardar por mês, recalculado a cada valor guardado ou retirado.
 function needText(g, s) {
   const diff = s.need - s.start;
-  return `Guarde <b class="ink">${money(s.need)}</b> por mês${s.next ? ' a partir de ' + monthName(shiftMonth(thisMonth(), 1)).split(' ')[0].toLowerCase() : ''} até ${longDate(g.deadline)}`
-    + (Math.abs(diff) > 1 ? `<br>${money(Math.abs(diff))} ${diff < 0 ? 'a menos' : 'a mais'} por mês do que no começo de ${monthName(thisMonth()).split(' ')[0].toLowerCase()}` : '');
+  return `Guarde <b class="ink">${money(s.need)}</b> por mês${s.next ? ' a partir de ' + shortDate(cycleStart(shiftMonth(thisMonth(), 1), state.startDay)) : ''} até ${longDate(g.deadline)}`
+    + (Math.abs(diff) > 1 ? `<br>${money(Math.abs(diff))} ${diff < 0 ? 'a menos' : 'a mais'} por mês do que em ${shortDate(cycleStart(thisMonth(), state.startDay))}` : '');
 }
 
 function goalsView() {
-  const t = today(), all = state.goals.map(g => [g, goalStatus(g, t)]);
+  const t = today(), all = state.goals.map(g => [g, goalStatus(g, t, state.startDay)]);
   const needNow = all.reduce((a, [, s]) => a + (s.needNow || 0), 0);
-  const r = summary(state, t.slice(0, 7), t);
+  const r = summary(state, cyc(t), t);
   let plan = '';
   if (needNow > 0) {
     plan = `<p>Para manter os prazos, falta guardar <b>${money(needNow)}</b> neste mês.</p>`;
@@ -146,7 +151,9 @@ function goalsView() {
 }
 
 function backupView() {
-  return `<div class="row" style="margin-bottom:12px"><h1>Backup</h1><button class="soft" data-tab="month">Voltar</button></div>
+  return `<div class="row" style="margin-bottom:12px"><h1>Ajustes</h1><button class="soft" data-tab="month">Voltar</button></div>
+  <section class="card"><label><span>Dia em que você recebe. O mês do app começa nele.</span><select id="startday">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === state.startDay ? 'selected' : ''}>Dia ${i + 1}</option>`).join('')}</select></label></section>
+  <h2>Backup</h2>
   <section class="card stack"><p>Seus dados ficam só neste aparelho. Se você desinstalar o app ou trocar de celular sem um backup, eles se perdem.</p>
     <p class="small mute">${state.lastBackup ? 'Último backup: ' + longDate(state.lastBackup) : 'Nenhum backup feito ainda.'}</p>
     <button class="soft" data-act="export" ${broken ? 'disabled' : ''}>Fazer backup</button><button class="soft" data-act="import">Restaurar backup</button>
@@ -183,7 +190,7 @@ function openSheet(html, onSubmit) {
 const foot = (label, del) => `<p class="err" role="alert"></p><div class="acts2">${del ? `<button type="button" class="bad" data-act="${del}">Excluir</button>` : ''}<button type="button" class="soft" data-act="close">Cancelar</button><button class="primary">${label}</button></div>`;
 
 function txSheet(t, type = t?.type || 'expense') {
-  const d = t?.date || (tab !== 'month' || ym === thisMonth() ? today() : ym + '-01');
+  const d = t?.date || (tab !== 'month' || ym === thisMonth() ? today() : cycleStart(ym, state.startDay));
   const chips = ty => { const cs = ty === 'expense' ? EXPENSE : INCOME; const all = t && t.type === ty && !cs.includes(t.cat) ? [...cs, t.cat] : cs;
     return all.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${t && t.type === ty && t.cat === c ? 'checked' : ''}><span>${esc(c)}</span></label>`).join(''); };
   const form = openSheet(`<h1>${t ? 'Editar lançamento' : 'Novo lançamento'}</h1>
@@ -201,14 +208,14 @@ function txSheet(t, type = t?.type || 'expense') {
       const parts = +f.parts.value;
       if (!(parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
       if (parts > 1) {
-        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: item.date.slice(0, 7), parts });
+        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: cyc(item.date), parts });
         if (!commit({ ...state, recurring: [...state.recurring, plan] })) return 'Não foi possível salvar.';
         return say(`${parts} parcelas salvas, até ${monthName(plan.to).toLowerCase()}`);
       }
     }
     const ok = commit({ ...state, tx: t ? state.tx.map(x => x.id === t.id ? item : x) : [...state.tx, item] });
     if (!ok) return 'Não foi possível salvar.';
-    say(item.date.startsWith(tab === 'month' ? ym : thisMonth()) ? 'Lançamento salvo' : `Salvo em ${monthName(item.date.slice(0, 7))}`);
+    say(cyc(item.date) === (tab === 'month' ? ym : thisMonth()) ? 'Lançamento salvo' : `Salvo em ${monthName(cyc(item.date))}`);
   });
   form.querySelectorAll('[name=type]').forEach(r => { r.onchange = () => { form.querySelector('#cats').innerHTML = chips(r.value); hint(); }; });
   const hint = () => {
@@ -219,7 +226,7 @@ function txSheet(t, type = t?.type || 'expense') {
     form.querySelector('#dlabel').textContent = many ? 'Data da primeira parcela' : 'Data';
     const p = form.querySelector('#phint');
     p.hidden = !many;
-    if (many) p.textContent = planText(n, cents(form.amount), form.date.value.slice(0, 7));
+    if (many) p.textContent = planText(n, cents(form.amount), form.date.value && cyc(form.date.value));
   };
   form.oninput = hint; hint();
   if (!t) form.amount.focus();
@@ -237,7 +244,7 @@ function planSheet(r) {
     <label><span>Descrição</span><input name="rname" maxlength="60" autocomplete="off" value="${esc(r.name)}"></label>
     <label><span>Valor de cada parcela</span>${amount('amount', r.amount, 'amount')}</label>
     <label><span>Quantas parcelas?</span>${partsInput(r.parts)}</label><p class="small" id="phint"></p>
-    <label><span>Data da primeira parcela</span><input type="date" name="date" value="${r.from}-01"></label>
+    <label><span>Data da primeira parcela</span><input type="date" name="date" value="${cycleStart(r.from, state.startDay)}"></label>
     <fieldset><legend>Categoria</legend><div class="chips">${cats.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${c === r.cat ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></fieldset>
     ${foot('Salvar', 'plan-del')}`, f => {
     const parts = +f.parts.value, name = f.rname.value.trim(), v = cents(f.amount);
@@ -245,11 +252,11 @@ function planSheet(r) {
     if (!v) return 'Informe o valor.';
     if (!(Number.isInteger(parts) && parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
     if (!f.date.value) return 'Informe a data da primeira parcela.';
-    const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value, from: f.date.value.slice(0, 7) });
+    const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value, from: cyc(f.date.value) });
     if (!commit({ ...state, recurring: state.recurring.map(x => x.id === r.id ? next : x) })) return 'Não foi possível salvar.';
     say('Parcelamento salvo');
   });
-  const hint = () => { form.querySelector('#phint').textContent = +form.parts.value > 0 ? planText(+form.parts.value, cents(form.amount), form.date.value.slice(0, 7)) : ''; };
+  const hint = () => { form.querySelector('#phint').textContent = +form.parts.value > 0 ? planText(+form.parts.value, cents(form.amount), form.date.value && cyc(form.date.value)) : ''; };
   form.oninput = hint; hint();
 }
 
@@ -271,7 +278,7 @@ function recSheet(kind, r) {
     if (!patch.amount) return 'Informe o valor.';
     const recurring = r ? editRecurring(state.recurring, r.id, patch, cur, uid()) : [...state.recurring, { id: uid(), kind, ...patch, from: f.from.value, to: null }];
     if (!commit({ ...state, recurring })) return 'Não foi possível salvar.';
-    const dup = !r && !patch.flex && f.from.value <= cur && state.tx.some(t => t.type === kind && t.date.startsWith(cur) && (inc ? t.cat === 'Salário' : t.cat === patch.cat));
+    const dup = !r && !patch.flex && f.from.value <= cur && state.tx.some(t => t.type === kind && cyc(t.date) === cur && (inc ? t.cat === 'Salário' : t.cat === patch.cat));
     say(dup ? `Salvo. Já existe lançamento de ${inc ? 'Salário' : patch.cat} neste mês: veja se não está repetido.` : 'Salvo');
   });
   // Categorias do dia a dia costumam ser previsão; contas têm valor certo.
@@ -314,7 +321,7 @@ function goalSheet(g) {
 }
 
 function moveSheet(g, sign) {
-  const saved = goalStatus(g, today()).saved;
+  const saved = goalStatus(g, today(), state.startDay).saved;
   openSheet(`<h1>${sign > 0 ? 'Guardar em' : 'Retirar de'} ${esc(g.name)}</h1>
     <p class="mute small">${sign > 0 ? 'O valor sai da sobra deste mês.' : `Disponível: ${money(saved)}. O valor volta para a sobra deste mês.`}</p>
     <label><span>Valor</span>${amount('amount', 0, 'amount')}</label>${foot(sign > 0 ? 'Guardar' : 'Retirar')}`, f => {
@@ -403,18 +410,20 @@ document.addEventListener('click', e => {
   else if (b.id === 'add') txSheet(null, tab === 'income' ? 'income' : 'expense');
   else if (b.dataset.act) actions[b.dataset.act](b.dataset.id, b);
 });
-document.addEventListener('change', e => { if (e.target.id === 'file') importData(e.target); });
+document.addEventListener('change', e => { if (e.target.id === 'file') importData(e.target);
+  if (e.target.id === 'startday' && commit({ ...state, startDay: +e.target.value })) { ym = thisMonth(); say(`O mês agora começa no dia ${state.startDay}`); }
+});
 // O app pode ficar aberto de um dia (ou mês) para o outro.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || today() === lastDay) return;
-  if (ym === lastDay.slice(0, 7)) ym = today().slice(0, 7);
+  if (ym === cyc(lastDay)) ym = thisMonth();
   lastDay = today(); render();
 });
 // Outra aba ou janela mudou os dados.
 addEventListener('storage', e => { if (e.key === KEY && e.newValue) try { state = parseState(e.newValue); render(); } catch { /* mantém o atual */ } });
 
 render();
-if (broken) say('Os dados salvos estão ilegíveis. Restaure um backup em Mês, no fim da tela.');
+if (broken) say('Os dados salvos estão ilegíveis. Restaure um backup em Ajustes, no fim da tela Mês.');
 navigator.storage?.persist?.();
 if (navigator.serviceWorker) {
   // Versão nova instalada: recarrega, a menos que a pessoa esteja preenchendo algo.

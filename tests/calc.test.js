@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd } from '../calc.js';
+const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
 const rec = (kind, amount, cat, from, flex = false) => ({ id: String(n++), kind, name: cat, amount, cat, flex, from, to: null });
-const base = () => { const s = emptyState(); s.recurring = [rec('income', 500000, 'Renda', '2026-05'), rec('expense', 150000, 'Moradia', '2026-06')]; return s; };
+const base = () => { const s = empty(); s.recurring = [rec('income', 500000, 'Renda', '2026-05'), rec('expense', 150000, 'Moradia', '2026-06')]; return s; };
 
 test('fixos entram sozinhos; extras, gastos e metas ajustam a sobra', () => {
   const s = base();
@@ -43,7 +44,7 @@ test('meta final soma a renda e estima a chegada pela média dos meses fechados'
   s.incomeGoal.final = 1700000; assert.ok(incomeGoalStatus(s, '2026-07-10').done);
 });
 test('previsão: começo no meio do mês e média do mês anterior', () => {
-  const s = emptyState(); s.recurring = [rec('income', 100000, 'Renda', '2026-05')];
+  const s = empty(); s.recurring = [rec('income', 100000, 'Renda', '2026-05')];
   s.tx = [tx('expense', 10000, 'Lazer', '2026-06-21')];
   assert.equal(summary(s, '2026-06', '2026-06-22').forecast, null);
   assert.equal(summary(s, '2026-06', '2026-06-25').forecast, 90000 - 2000 * 5);
@@ -52,10 +53,10 @@ test('previsão: começo no meio do mês e média do mês anterior', () => {
 });
 test('metas de economia: valor por mês, concluída e atrasada', () => {
   const g = { target: 120000, deadline: '2027-02-10', moves: [{ amount: 10000, date: '2026-12-02', initial: false }] };
-  const r = goalStatus(g, '2026-12-21');
+  const r = goalStatus(g, '2026-12-21', 1);
   assert.equal(r.start, 40000); assert.equal(r.needNow, 30000);
-  assert.ok(goalStatus(g, '2027-02-11').late);
-  assert.ok(goalStatus({ ...g, target: 10000 }, '2026-12-21').done);
+  assert.ok(goalStatus(g, '2027-02-11', 1).late);
+  assert.ok(goalStatus({ ...g, target: 10000 }, '2026-12-21', 1).done);
 });
 test('dados da versão 1 migram sem contar em dobro', () => {
   const v1 = { v: 1, tx: [tx('income', 1000, 'Salário', '2026-06-05')], goals: [], settings: { income: 1000, fixed: 300 }, lastBackup: null };
@@ -72,7 +73,7 @@ test('virada de ano e validação de backup', () => {
   assert.throws(() => parseState('{}'));
 });
 test('parcelas: contam do primeiro ao último mês, numeradas', () => {
-  const s = emptyState(); s.recurring = [planItem({ id: 'p', name: 'Bicicleta', amount: 10000, cat: 'Compras', from: '2026-12', parts: 10 })];
+  const s = empty(); s.recurring = [planItem({ id: 'p', name: 'Bicicleta', amount: 10000, cat: 'Compras', from: '2026-12', parts: 10 })];
   assert.equal(s.recurring[0].to, '2027-09');
   const fixed = m => summary(s, m, '2026-12-10').fixed;
   assert.deepEqual(['2026-11', '2026-12', '2027-09', '2027-10'].map(fixed), [0, 10000, 10000, 0]);
@@ -82,7 +83,7 @@ test('parcelas: contam do primeiro ao último mês, numeradas', () => {
 });
 test('valor por mês da meta acompanha o que foi guardado', () => {
   const goal = (...moves) => ({ target: 2000000, deadline: '2027-08-10', moves: moves.map(([amount, date]) => ({ amount, date, initial: false })) });
-  const need = (g, d = '2026-12-21') => goalStatus(g, d).need;
+  const need = (g, d = '2026-12-21') => goalStatus(g, d, 1).need;
   const base = need(goal());
   assert.equal(base, 222223);
   assert.equal(need(goal([975000, '2026-12-20'])), 128125);                    // guardou mais: cai
@@ -91,4 +92,19 @@ test('valor por mês da meta acompanha o que foi guardado', () => {
   assert.equal(need(goal([50000, '2026-12-20'])), need(goal([50000, '2026-12-20']), '2027-01-01')); // não pula na virada
   assert.ok(need(goal(), '2027-01-01') > base);                                // não guardou nada: sobe
   assert.equal(need({ ...goal([50000, '2027-08-01']) }, '2027-08-02'), 1950000); // último mês
+});
+test('mês que começa no dia 10', () => {
+  assert.deepEqual(['2026-12-09', '2026-12-10', '2027-01-09', '2027-01-10'].map(d => cycleOf(d, 10)), ['2026-11', '2026-12', '2026-12', '2027-01']);
+  assert.equal(cycleEnd('2026-12', 10), '2027-01-09'); assert.equal(cycleEnd('2026-12', 1), '2026-12-31');
+  const s = emptyState(); s.recurring = [rec('income', 310000, 'Renda', '2026-12')];
+  s.tx = [tx('expense', 10000, 'Lazer', '2026-12-09'), tx('expense', 31000, 'Lazer', '2026-12-10'), tx('expense', 9000, 'Lazer', '2027-01-03')];
+  const r = summary(s, '2026-12', '2027-01-09');
+  assert.equal(r.current, true); assert.equal(r.variable, 40000); assert.equal(r.perDay, 270000); assert.equal(r.forecast, 270000);
+  assert.equal(summary(s, '2026-12', '2026-12-10').perDay, Math.floor(270000 / 31));
+  assert.equal(summary(s, '2026-11', '2027-01-09').variable, 10000);
+  assert.equal(summary(s, '2027-01', '2027-01-10').left, 310000);
+  const g = d => goalStatus({ target: 90000, deadline: d, moves: [] }, '2026-12-22', 10).need;
+  assert.equal(g('2027-08-10'), 10000); assert.equal(g('2027-08-09'), 11250);
+  const { startDay, ...old } = s; assert.equal(parseState(old).startDay, 10);
+  assert.throws(() => parseState({ ...s, startDay: 31 }));
 });
