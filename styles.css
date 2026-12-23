@@ -72,3 +72,4 @@ input.amount{font-size:32px;font-weight:700;min-height:64px}
 .progress{margin-top:8px}.hist{margin:0}.cmp li>span:last-child{text-align:right}
 .gchart{display:block;width:100%;height:auto;margin-top:10px}.gchart text{font-size:13px;fill:var(--mute)}.gchart .mon{fill:var(--ink);font-weight:700}
 .gchart .ax{stroke:var(--line);stroke-width:1}.gchart .path{stroke:var(--mute);stroke-width:1.5;stroke-dasharray:6 4}.gchart .line{fill:none;stroke:var(--c3);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.gchart .fill{fill:var(--c3);opacity:.12}.gchart circle{fill:var(--c3);stroke:var(--card);stroke-width:2}
+.back{margin:0 0 12px}.note{margin-top:8px}

@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory, upcoming, lastMonth } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -71,17 +71,17 @@ function dueText(due, paid, current) {
 }
 
 function billsSection(m, current) {
-  const b = bills(state, m);
+  const b = bills(state, m), future = m > thisMonth();
   if (!b.items.length) return '';
-  return `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : ''}
+  return `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : future ? `<p class="under">Total: <b>${money(b.open)}</b></p>` : ''}
   <ul class="card list bills">${b.items.map(({ r, paid, due }) => { const n = r.parts && partNo(r, m), rest = r.parts - n;
-    return `<li class="${paid ? 'paid' : ''}"><button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}"><i>${paid ? '✓' : ''}</i></button>
+    return `<li class="${paid ? 'paid' : ''}">${future ? '' : `<button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}"><i>${paid ? '✓' : ''}</i></button>`}
       <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}${due ? `<br>${dueText(due, paid, current)}` : ''}</small></span><span>${money(r.amount)}</span></button></li>`; }).join('')}</ul>`;
 }
 
 function compareSection(m) {
   const c = compare(state, m, today());
-  if (!c || (c.since && m !== thisMonth())) return '';
+  if (!c || m > thisMonth() || (c.since && m !== thisMonth())) return '';
   if (c.since) return `<h2>Comparação</h2><div class="card empty"><p>Começa em ${shortDate(c.since)}, quando houver um mês inteiro de lançamentos para comparar.</p></div>`;
   const name = onlyMonth(c.prev).toLowerCase(), rows = c.rows.filter(r => r.diff).slice(0, 5);
   const word = d => d > 0 ? `<b class="bad">↑ ${money(d)} a mais</b>` : `<b class="good">↓ ${money(-d)} a menos</b>`;
@@ -96,7 +96,7 @@ function carrySection(m) {
 
 function monthView() {
   const r = summary(state, ym, today());
-  const list = newest(state.tx.filter(t => cyc(t.date) === ym));
+  const list = newest(state.tx.filter(t => cyc(t.date) === ym)), future = ym > thisMonth();
   const flex = n => `flex:${Math.max(0, n)} 0 0`;
   const end = cycleEnd(ym, state.startDay), wait = Math.round((asDate(end) - asDate(today())) / 864e5) + 1;
   let look = '';
@@ -107,9 +107,13 @@ function monthView() {
       : `<p>No ritmo atual, vão <b class="bad">faltar ${money(-r.forecast)}</b> até ${shortDate(end)}.</p>`;
     look = `<section class="card look">${look}</section>`;
   }
+  if (future) {
+    const est = r.fixed - bills(state, ym).items.reduce((a, i) => a + i.r.amount, 0);
+    look = `<section class="card look"><p>Previsão com a renda fixa, os gastos fixos e as parcelas já cadastrados. Os gastos do dia a dia ainda não entram.</p>${est > 0 ? `<p>Inclui <b>${money(est)}</b> de gastos previstos, como mercado.</p>` : ''}</section>`;
+  }
   const max = r.cats[0]?.[1] || 1;
-  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><div><h1>${monthName(ym)}</h1><p class="small mute">${period(ym)}</p></div><button data-act="next" aria-label="Próximo mês" ${ym >= thisMonth() ? 'disabled' : ''}>›</button></div>${r.current ? closingCard() : ''}
-  <section class="card"><p class="mute">${r.current ? 'Ainda sobra' : 'Sobrou no mês'}</p>
+  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><div><h1>${monthName(ym)}</h1><p class="small mute">${period(ym)}</p></div><button data-act="next" aria-label="Próximo mês" ${ym >= lastMonth(state, thisMonth()) ? 'disabled' : ''}>›</button></div>${r.current ? '' : '<button class="soft wide back" data-act="now">Voltar ao mês atual</button>'}${r.current ? closingCard() : ''}
+  <section class="card"><p class="mute">${r.current ? 'Ainda sobra' : future ? (r.left < 0 ? 'Deve faltar' : 'Deve sobrar') : 'Sobrou no mês'}</p>
     <p class="big ${r.left < 0 ? 'bad' : ''}">${money(r.left)}</p>
     <div class="split" aria-hidden="true"><i class="c1" style="${flex(r.fixed)}"></i><i class="c2" style="${flex(r.variable)}"></i><i class="c3" style="${flex(r.saved)}"></i><i class="c4" style="${flex(r.left)}"></i></div>
     <dl><div><dt>Renda${r.extra ? ' (com extras)' : ''}</dt><dd>${money(r.income)}</dd></div>
@@ -118,12 +122,12 @@ function monthView() {
     <div><dt><i class="c2"></i>Outros gastos</dt><dd>${money(r.variable)}</dd></div>
     <div><dt><i class="c3"></i>Guardado em metas</dt><dd>${money(r.saved)}</dd></div>
     ${r.carriedOut ? `<div><dt>Levado para outro mês</dt><dd>${money(r.carriedOut)}</dd></div>` : ''}</dl>
-    ${!r.current && r.left > 0 ? `<button class="primary wide use" data-act="surplus" data-id="${ym}">Usar essa sobra</button>` : ''}</section>${look}
+    ${!r.current && !future && r.left > 0 ? `<button class="primary wide use" data-act="surplus" data-id="${ym}">Usar essa sobra</button>` : ''}</section>${look}
   ${carrySection(ym)}
   ${billsSection(ym, r.current)}
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
   ${compareSection(ym)}
-  <h2>Lançamentos</h2>${list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
+  ${future && !list.length ? '' : `<h2>Lançamentos</h2>`}${future && !list.length ? '' : list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
     : `<div class="card empty"><p>Nada lançado neste mês. Toque em Lançar para registrar um gasto do dia a dia ou uma renda extra.</p></div>`}
   <button class="soft wide" data-act="backup">Ajustes e backup</button>`;
 }
@@ -172,7 +176,8 @@ function fixedView() {
   return `<div class="row"><h1>Gastos fixos</h1><button class="soft" data-act="rec-new" data-id="expense">Adicionar</button></div>
   <p class="big">${money(planned)}</p><p class="mute">por mês${r.income && planned ? `, ${Math.round(planned / r.income * 100)}% da renda deste mês` : ''}</p>
   <div class="top">${items.length ? `<ul class="card list">${items.map(x => recItem(x, usage(x))).join('')}</ul>` : `<div class="card empty"><p>Cadastre aluguel, internet, mercado e outros gastos que se repetem. Eles são descontados sozinhos todo mês.</p><button class="primary" data-act="rec-new" data-id="expense">Adicionar gasto fixo</button></div>`}</div>
-  ${plans.length ? `<h2>Parcelados</h2><ul class="card list">${plans.map(x => planRow(x, cur)).join('')}</ul>` : ''}`;
+  ${plans.length ? `<h2>Parcelados</h2><ul class="card list">${plans.map(x => planRow(x, cur)).join('')}</ul>` : ''}
+  ${all.length ? `<h2>Próximos meses</h2><ul class="card list">${upcoming(state, cur, 6).map(u => `<li><button class="row item" data-act="goto" data-id="${u.ym}"><span><b>${monthName(u.ym)}</b><small>${u.parts ? money(u.parts) + ' em parcelas' : 'Sem parcelas'}${u.ending.length ? `<br>Última parcela: ${esc(u.ending.join(', '))}` : ''}</small></span><span>${money(u.total)}</span></button></li>`).join('')}</ul><p class="mute small note">Total de fixos e parcelas de cada mês. Toque em um mês para ver as contas.</p>` : ''}`;
 }
 
 // Quanto guardar por mês, recalculado a cada valor guardado ou retirado.
@@ -481,6 +486,8 @@ const goal = id => state.goals.find(g => g.id === id);
 const actions = {
   prev() { ym = shiftMonth(ym, -1); render(); },
   next() { ym = shiftMonth(ym, 1); render(); },
+  now() { ym = thisMonth(); render(); },
+  goto(m) { tab = 'month'; ym = m; render(); scrollTo(0, 0); },
   edit: id => txSheet(state.tx.find(t => t.id === id)),
   close: () => sheet.close(),
   'tx-del'() {

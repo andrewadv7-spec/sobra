@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory, upcoming, lastMonth } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -160,4 +160,14 @@ test('andamento da meta: meses, ritmo e chegada', () => {
   assert.equal(goalHistory(g, '2027-01-12', 10).pace, 125000);              // mês novo ainda sem movimento
   assert.equal(goalHistory(g, '2027-02-12', 10).pace, Math.round(250000 / 3)); // mês fechado sem guardar conta
   assert.deepEqual(goalHistory({ target: 1, moves: [] }, '2026-12-23', 10).rows, []);
+});
+test('próximos meses somam fixos e parcelas ainda ativas', () => {
+  const s = base();
+  s.recurring.push(planItem({ id: 'p', name: 'Óculos', amount: 5000, cat: 'Saúde', from: '2026-05', parts: 4 }));
+  const u = upcoming(s, '2026-06', 3);
+  assert.deepEqual(u.map(x => [x.ym, x.total, x.parts, x.ending.length]), [['2026-07', 155000, 5000, 0], ['2026-08', 155000, 5000, 1], ['2026-09', 150000, 0, 0]]);
+  assert.equal(u[2].left, 350000);
+  assert.equal(lastMonth(s, '2026-06'), '2027-06');
+  s.recurring.push(planItem({ id: 'q', name: 'x', amount: 1, cat: 'Outros', from: '2026-06', parts: 24 }));
+  assert.equal(lastMonth(s, '2026-06'), '2028-05');
 });

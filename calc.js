@@ -113,6 +113,17 @@ export function bills(state, ym) {
   return { items, open: sum(items.filter(i => !i.paid), i => i.r.amount) };
 }
 
+// Contas já conhecidas dos próximos meses: fixos (com previsões) e parcelas.
+export function upcoming(state, cur, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const ym = shiftMonth(cur, i + 1), r = summary(state, ym, cycleStart(cur, state.startDay));
+    const plans = activeIn(state.recurring, ym).filter(x => x.parts);
+    return { ym, total: r.fixed, parts: sum(plans, x => x.amount), ending: plans.filter(x => x.to === ym).map(x => x.name), left: r.left };
+  });
+}
+// Até onde dá para avançar: um ano, ou até a última parcela se for mais longe.
+export const lastMonth = (state, cur) => state.recurring.reduce((m, r) => (r.parts && r.to > m ? r.to : m), shiftMonth(cur, 12));
+
 // Fechamento: o mês anterior, se teve renda e ainda não foi tratado.
 export function closing(state, today) {
   const prev = shiftMonth(cycleOf(today, state.startDay), -1);
