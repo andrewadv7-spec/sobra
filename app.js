@@ -264,7 +264,11 @@ function openSheet(html, onSubmit) {
   sheet.innerHTML = `<form novalidate>${html}</form>`;
   const form = sheet.firstChild;
   form.onsubmit = e => { e.preventDefault(); const msg = onSubmit(form); if (msg) form.querySelector('.err').textContent = msg; else sheet.close(); };
+  // O foco vai para o título: sem isso o navegador foca o primeiro campo e abre o teclado.
+  const title = form.querySelector('h1');
+  title.tabIndex = -1; title.autofocus = true;
   sheet.showModal();
+  if (document.activeElement !== title) title.focus();
   return form;
 }
 const foot = (label, del) => `<p class="err" role="alert"></p><div class="acts2">${del ? `<button type="button" class="bad" data-act="${del}">Excluir</button>` : ''}<button type="button" class="soft" data-act="close">Cancelar</button><button class="primary">${label}</button></div>`;
@@ -309,7 +313,7 @@ function txSheet(t, type = t?.type || 'expense') {
     if (many) p.textContent = planText(n, cents(form.amount), form.date.value.slice(0, 7));
   };
   form.oninput = hint; hint();
-  if (!t) form.amount.focus();
+  if (!t) form.amount.focus(); // só ao lançar: aqui a pessoa sempre vai digitar
   else sheet.dataset.id = t.id;
 }
 
@@ -372,7 +376,6 @@ function recSheet(kind, r) {
   // Previsão (ex.: mercado) não tem vencimento.
   const dueShown = () => { if (!inc) form.querySelector('#due').hidden = form.flex.checked; };
   form.onchange = dueShown; dueShown();
-  if (!r) form.rname.focus();
 }
 
 function incomeGoalSheet() {
@@ -501,7 +504,7 @@ function moveSheet(g, sign) {
     if (sign < 0 && v > saved) return `Você só tem ${money(saved)} nesta meta.`;
     if (!commit({ ...state, goals: state.goals.map(x => x.id === g.id ? { ...x, moves: [...x.moves, { id: uid(), amount: sign * v, date: today(), initial: false }] } : x) })) return 'Não foi possível salvar.';
     say(sign > 0 ? `${money(v)} guardados` : `${money(v)} retirados`);
-  }).amount.focus();
+  });
 }
 
 /* ---------- Backup ---------- */
