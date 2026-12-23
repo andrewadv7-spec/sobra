@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -133,4 +133,13 @@ test('comparação vai até o mesmo dia do ciclo e exige mês inteiro', () => {
   assert.equal(compare(s, '2027-01', '2027-01-20').diff, -2000);
   assert.equal(compare(s, '2027-01', '2027-02-20').diff, -2000);
   s.tx[0].date = '2026-12-19'; assert.equal(compare(s, '2027-01', '2027-01-15').since, '2027-02-10');
+});
+test('vencimento cai dentro do ciclo e ordena as contas', () => {
+  assert.equal(dueDate(15, '2026-12', 10), '2026-12-15'); assert.equal(dueDate(5, '2026-12', 10), '2027-01-05');
+  assert.equal(dueDate(10, '2026-12', 10), '2026-12-10'); assert.equal(dueDate(31, '2027-02', 10), '2027-02-28');
+  const s = emptyState();
+  s.recurring = [rec('expense', 100, 'Contas', '2026-12'), { ...rec('expense', 1, 'Contas', '2026-12'), due: 5 }, { ...rec('expense', 1, 'Contas', '2026-12'), due: 20 }];
+  assert.deepEqual(bills(s, '2026-12').items.map(i => i.due), ['2026-12-20', '2027-01-05', null]);
+  assert.deepEqual(parseState(JSON.stringify(s)).recurring, s.recurring);
+  s.recurring[1].due = 32; assert.throws(() => parseState(s));
 });

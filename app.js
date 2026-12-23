@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -60,13 +60,21 @@ function closingCard() {
     <div class="acts">${open ? '<button class="primary" data-act="close-save">Guardar</button>' : '<button class="primary" data-act="goal-new">Criar meta</button>'}<button class="soft" data-act="close-skip">Não guardar</button></div></section>`;
 }
 
+function dueText(due, paid, current) {
+  if (!due) return '';
+  if (paid || !current) return `Vencimento ${shortDate(due)}`;
+  const n = due >= today() ? daysBetween(today(), due) - 1 : 1 - daysBetween(due, today());
+  if (n < 0) return `<b class="bad">Venceu ${n === -1 ? 'ontem' : `há ${-n} dias`}</b>`;
+  return n === 0 ? '<b class="bad">Vence hoje</b>' : n === 1 ? '<b class="ink">Vence amanhã</b>' : `Vence em ${shortDate(due)}`;
+}
+
 function billsSection(m, current) {
   const b = bills(state, m);
   if (!b.items.length) return '';
   return `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : ''}
-  <ul class="card list bills">${b.items.map(({ r, paid }) => { const n = r.parts && partNo(r, m), rest = r.parts - n;
+  <ul class="card list bills">${b.items.map(({ r, paid, due }) => { const n = r.parts && partNo(r, m), rest = r.parts - n;
     return `<li class="${paid ? 'paid' : ''}"><button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}"><i>${paid ? '✓' : ''}</i></button>
-      <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}</small></span><span>${money(r.amount)}</span></button></li>`; }).join('')}</ul>`;
+      <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}${due ? `<br>${dueText(due, paid, current)}` : ''}</small></span><span>${money(r.amount)}</span></button></li>`; }).join('')}</ul>`;
 }
 
 function compareSection(m) {
@@ -110,7 +118,7 @@ function monthView() {
 }
 
 const recurringOf = kind => state.recurring.filter(r => r.kind === kind && (!r.to || r.to >= thisMonth())).sort((a, b) => b.amount - a.amount);
-const recItem = (r, extra = '') => `<li><button class="row item" data-act="rec-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${r.from > thisMonth() ? 'A partir de ' + monthName(r.from).toLowerCase() : r.kind === 'income' ? 'Todo mês' : esc(r.cat)}</small></span><span>${money(r.amount)}</span></button>${extra}</li>`;
+const recItem = (r, extra = '') => `<li><button class="row item" data-act="rec-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${r.from > thisMonth() ? 'A partir de ' + monthName(r.from).toLowerCase() : r.kind === 'income' ? 'Todo mês' : esc(r.cat) + (r.due && !r.flex ? ` · vence dia ${r.due}` : '')}</small></span><span>${money(r.amount)}</span></button>${extra}</li>`;
 
 function chart() {
   const cur = thisMonth(), goal = state.incomeGoal.monthly;
@@ -240,7 +248,7 @@ function txSheet(t, type = t?.type || 'expense') {
       const parts = +f.parts.value;
       if (!(parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
       if (parts > 1) {
-        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: cyc(item.date), parts });
+        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: cyc(item.date), parts, due: +item.date.slice(8) });
         if (!commit({ ...state, recurring: [...state.recurring, plan] })) return 'Não foi possível salvar.';
         return say(`${parts} parcelas salvas, até ${monthName(plan.to).toLowerCase()}`);
       }
@@ -271,12 +279,13 @@ const planText = (n, v, from) => `${n} × ${money(v)} = ${money(n * v)}.${from ?
 // Corrige o parcelamento inteiro, inclusive as parcelas que já passaram.
 function planSheet(r) {
   sheet.dataset.id = r.id;
+  const first = r.due ? dueDate(r.due, r.from, state.startDay) : cycleStart(r.from, state.startDay);
   const cats = EXPENSE.includes(r.cat) ? EXPENSE : [...EXPENSE, r.cat];
   const form = openSheet(`<h1>Editar parcelamento</h1><p class="mute small">A mudança vale para todas as parcelas.</p>
     <label><span>Descrição</span><input name="rname" maxlength="60" autocomplete="off" value="${esc(r.name)}"></label>
     <label><span>Valor de cada parcela</span>${amount('amount', r.amount, 'amount')}</label>
     <label><span>Quantas parcelas?</span>${partsInput(r.parts)}</label><p class="small" id="phint"></p>
-    <label><span>Data da primeira parcela</span><input type="date" name="date" value="${cycleStart(r.from, state.startDay)}"></label>
+    <label><span>Data da primeira parcela</span><input type="date" name="date" value="${first}"></label><p class="mute small">As próximas vencem no mesmo dia dos meses seguintes.</p>
     <fieldset><legend>Categoria</legend><div class="chips">${cats.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${c === r.cat ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></fieldset>
     ${foot('Salvar', 'plan-del')}`, f => {
     const parts = +f.parts.value, name = f.rname.value.trim(), v = cents(f.amount);
@@ -284,7 +293,8 @@ function planSheet(r) {
     if (!v) return 'Informe o valor.';
     if (!(Number.isInteger(parts) && parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
     if (!f.date.value) return 'Informe a data da primeira parcela.';
-    const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value, from: cyc(f.date.value) });
+    const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value });
+    if (f.date.value !== first) Object.assign(next, planItem({ ...next, from: cyc(f.date.value), due: +f.date.value.slice(8) }));
     if (!commit({ ...state, recurring: state.recurring.map(x => x.id === r.id ? next : x) })) return 'Não foi possível salvar.';
     say('Parcelamento salvo');
   });
@@ -302,10 +312,11 @@ function recSheet(kind, r) {
     <label><span>Nome</span><input name="rname" maxlength="40" autocomplete="off" placeholder="${inc ? 'Salário' : 'Internet'}" value="${esc(r?.name || '')}"></label>
     <label><span>Valor por mês</span>${amount('amount', r?.amount, 'amount')}</label>
     ${inc ? '' : `<fieldset><legend>Categoria</legend><div class="chips">${cats.map(c => `<label><input type="radio" name="cat" value="${esc(c)}" ${c === cat ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></fieldset>
-    <label class="check"><input type="checkbox" name="flex" ${r?.flex ? 'checked' : ''}><span><b>O valor é uma previsão</b><br>Para gastos como mercado: o que você lançar nesta categoria abate do previsto, em vez de somar.</span></label>`}
+    <label class="check"><input type="checkbox" name="flex" ${r?.flex ? 'checked' : ''}><span><b>O valor é uma previsão</b><br>Para gastos como mercado: o que você lançar nesta categoria abate do previsto, em vez de somar.</span></label>
+    <label id="due"><span>Dia do vencimento (opcional)</span><select name="due"><option value="">Sem vencimento</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${r?.due === i + 1 ? 'selected' : ''}>Dia ${i + 1}</option>`).join('')}</select></label>`}
     ${r ? '' : `<label><span>Desde</span><select name="from">${Array.from({ length: 13 }, (_, n) => shiftMonth(cur, 1 - n)).map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></label>`}
     ${foot('Salvar', r && 'rec-del')}`, f => {
-    const patch = { name: f.rname.value.trim(), amount: cents(f.amount), cat: inc ? 'Renda' : f.cat.value, flex: !inc && f.flex.checked };
+    const patch = { name: f.rname.value.trim(), amount: cents(f.amount), cat: inc ? 'Renda' : f.cat.value, flex: !inc && f.flex.checked, due: !inc && !f.flex.checked && +f.due.value || undefined };
     if (!patch.name) return 'Dê um nome.';
     if (!patch.amount) return 'Informe o valor.';
     const newId = uid();
@@ -317,7 +328,10 @@ function recSheet(kind, r) {
     say(dup ? `Salvo. Já existe lançamento de ${inc ? 'Salário' : patch.cat} neste mês: veja se não está repetido.` : 'Salvo');
   });
   // Categorias do dia a dia costumam ser previsão; contas têm valor certo.
-  if (!inc) form.querySelectorAll('[name=cat]').forEach(c => { c.onchange = () => { form.flex.checked = !FIXED.has(c.value); }; });
+  if (!inc) form.querySelectorAll('[name=cat]').forEach(c => { c.onchange = () => { form.flex.checked = !FIXED.has(c.value); dueShown(); }; });
+  // Previsão (ex.: mercado) não tem vencimento.
+  const dueShown = () => { if (!inc) form.querySelector('#due').hidden = form.flex.checked; };
+  form.onchange = dueShown; dueShown();
   if (!r) form.rname.focus();
 }
 

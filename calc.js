@@ -14,7 +14,7 @@ export const cycleOf = (date, start) => +date.slice(8) >= start ? date.slice(0, 
 export const cycleStart = (ym, start) => `${ym}-${String(start).padStart(2, '0')}`;
 export const addDays = (date, n) => iso(new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8) + n));
 export const cycleEnd = (ym, start) => addDays(cycleStart(shiftMonth(ym, 1), start), -1);
-const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; // inclusive
+export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; // inclusive
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 /* Itens fixos (renda ou gasto) valem de "from" até "to", inclusive, em meses.
    Gasto "flex" é uma previsão para a categoria (ex.: mercado): os lançamentos
@@ -96,12 +96,18 @@ export function summary(state, ym, today) {
   return out;
 }
 
-// Contas com valor certo (fixos e parcelas) do mês, as não pagas primeiro.
+// Data em que o dia de vencimento cai dentro do mês do app. Dia 31 vira o último dia em meses curtos.
+export function dueDate(day, ym, start) {
+  const m = day >= start ? ym : shiftMonth(ym, 1), last = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+  return `${m}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+
+// Contas com valor certo (fixos e parcelas) do mês: não pagas primeiro, por vencimento.
 export const paidKey = (ym, id) => `${ym}:${id}`;
 export function bills(state, ym) {
   const items = activeIn(state.recurring, ym).filter(r => r.kind === 'expense' && !r.flex)
-    .map(r => ({ r, paid: state.paid.includes(paidKey(ym, r.id)) }))
-    .sort((a, b) => a.paid - b.paid || b.r.amount - a.r.amount);
+    .map(r => ({ r, paid: state.paid.includes(paidKey(ym, r.id)), due: r.due ? dueDate(r.due, ym, state.startDay) : null }))
+    .sort((a, b) => a.paid - b.paid || (a.due || '9999').localeCompare(b.due || '9999') || b.r.amount - a.r.amount);
   return { items, open: sum(items.filter(i => !i.paid), i => i.r.amount) };
 }
 
@@ -197,6 +203,7 @@ export function parseState(raw, cur = cycleOf(iso(new Date()), DEFAULT_START)) {
     tx: s.tx.map(t => ({ id: str(t.id), type: kind(t.type), amount: pos(t.amount), cat: str(t.cat), note: str(t.note), date: date(t.date) })),
     recurring: s.recurring.map(r => {
       const item = { id: str(r.id), kind: kind(r.kind), name: str(r.name), amount: pos(r.amount), cat: str(r.cat), flex: r.flex === true, from: month(r.from), to: r.to ? month(r.to) : null };
+      if (r.due) { if (!Number.isInteger(r.due) || r.due < 1 || r.due > 31) bad(); item.due = r.due; }
       if (r.parts === undefined) return item;
       return pos(r.parts) > MAX_PARTS || r.kind !== 'expense' ? bad() : planItem({ ...item, parts: r.parts });
     }),
