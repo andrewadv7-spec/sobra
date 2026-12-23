@@ -54,10 +54,10 @@ const onlyMonth = m => monthName(m).split(' ')[0];
 function closingCard() {
   const c = closing(state, today());
   if (!c) return '';
-  const name = onlyMonth(c.ym), open = openGoals().length;
+  const name = onlyMonth(c.ym);
   if (c.left < 0) return `<section class="card look closing"><h2>${name} fechou</h2><p>Faltaram <b class="bad">${money(-c.left)}</b>: os gastos passaram da renda.</p><div class="acts"><button class="soft" data-act="close-skip">Entendi</button></div></section>`;
-  return `<section class="card look closing"><h2>${name} fechou</h2><p>Sobraram <b>${money(c.left)}</b>. ${open ? 'Quer guardar em uma meta?' : 'Crie uma meta para guardar esse valor.'}</p>
-    <div class="acts">${open ? '<button class="primary" data-act="close-save">Guardar</button>' : '<button class="primary" data-act="goal-new">Criar meta</button>'}<button class="soft" data-act="close-skip">Não guardar</button></div></section>`;
+  return `<section class="card look closing"><h2>${name} fechou</h2><p>Sobraram <b>${money(c.left)}</b>. Guarde em uma meta ou traga para este mês.</p>
+    <div class="acts"><button class="primary" data-act="surplus" data-id="${c.ym}">Usar a sobra</button><button class="soft" data-act="close-skip">Deixar lá</button></div></section>`;
 }
 
 function dueText(due, paid, current) {
@@ -89,6 +89,11 @@ function compareSection(m) {
     ${rows.length ? `<ul class="cmp">${rows.map(r => `<li class="row"><span><b>${esc(r.cat)}</b><small class="mute">${money(r.before)} → ${money(r.now)}</small></span><span class="small">${word(r.diff)}</span></li>`).join('')}</ul>` : ''}</section>`;
 }
 
+function carrySection(m) {
+  const list = state.carry.filter(c => c.from === m || c.to === m);
+  return list.length ? `<h2>Sobras movidas</h2><ul class="card list">${list.map(c => `<li class="row"><span>${c.to === m ? `Veio de ${onlyMonth(c.from).toLowerCase()}` : `Foi para ${onlyMonth(c.to).toLowerCase()}`}<br><b>${money(c.amount)}</b></span><button data-act="carry-del" data-id="${esc(c.id)}">Desfazer</button></li>`).join('')}</ul>` : '';
+}
+
 function monthView() {
   const r = summary(state, ym, today());
   const list = newest(state.tx.filter(t => cyc(t.date) === ym));
@@ -108,9 +113,13 @@ function monthView() {
     <p class="big ${r.left < 0 ? 'bad' : ''}">${money(r.left)}</p>
     <div class="split" aria-hidden="true"><i class="c1" style="${flex(r.fixed)}"></i><i class="c2" style="${flex(r.variable)}"></i><i class="c3" style="${flex(r.saved)}"></i><i class="c4" style="${flex(r.left)}"></i></div>
     <dl><div><dt>Renda${r.extra ? ' (com extras)' : ''}</dt><dd>${money(r.income)}</dd></div>
+    ${r.carriedIn ? `<div><dt>Sobra de outro mês</dt><dd>${money(r.carriedIn)}</dd></div>` : ''}
     <div><dt><i class="c1"></i>Fixos e parcelas</dt><dd>${money(r.fixed)}</dd></div>
     <div><dt><i class="c2"></i>Outros gastos</dt><dd>${money(r.variable)}</dd></div>
-    <div><dt><i class="c3"></i>Guardado em metas</dt><dd>${money(r.saved)}</dd></div></dl></section>${look}
+    <div><dt><i class="c3"></i>Guardado em metas</dt><dd>${money(r.saved)}</dd></div>
+    ${r.carriedOut ? `<div><dt>Levado para outro mês</dt><dd>${money(r.carriedOut)}</dd></div>` : ''}</dl>
+    ${!r.current && r.left > 0 ? `<button class="primary wide use" data-act="surplus" data-id="${ym}">Usar essa sobra</button>` : ''}</section>${look}
+  ${carrySection(ym)}
   ${billsSection(ym, r.current)}
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
   ${compareSection(ym)}
@@ -353,17 +362,23 @@ function incomeGoalSheet() {
 // Metas que ainda recebem dinheiro, a de prazo mais próximo primeiro.
 const openGoals = () => state.goals.filter(g => !goalStatus(g, today(), state.startDay).done).sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
 
-function closingSheet() {
-  const c = closing(state, today()), goals = openGoals();
-  openSheet(`<h1>Guardar a sobra de ${onlyMonth(c.ym).toLowerCase()}</h1><p class="mute small">Sai do mês que fechou e não mexe na sobra deste mês.</p>
-    <label><span>Valor</span>${amount('amount', c.left, 'amount')}</label>
-    <fieldset><legend>Meta</legend><div class="chips">${goals.map((g, i) => `<label><input type="radio" name="goal" value="${esc(g.id)}" ${i ? '' : 'checked'}><span>${esc(g.name)}</span></label>`).join('')}</div></fieldset>${foot('Guardar')}`, f => {
-    const v = cents(f.amount), id = f.goal.value;
+// Usa a sobra de um mês passado: guarda em uma meta ou leva para o mês atual.
+function surplusSheet(from) {
+  const cur = thisMonth(), left = summary(state, from, today()).left, goals = openGoals();
+  const name = onlyMonth(from).toLowerCase(), now = onlyMonth(cur).toLowerCase();
+  const options = [...goals.map(g => [g.id, `Meta: ${g.name}`]), ['', `Usar em ${now}`]];
+  openSheet(`<h1>Usar a sobra de ${name}</h1><p class="mute small">Disponível: ${money(left)}.</p>
+    <label><span>Valor</span>${amount('amount', left, 'amount')}</label>
+    <fieldset><legend>Para onde vai</legend><div class="chips">${options.map(([v, l], i) => `<label><input type="radio" name="dest" value="${esc(v)}" ${i ? '' : 'checked'}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
+    <p class="mute small">Na meta, o valor entra no que você já juntou. Em ${now}, ele aumenta a sobra do mês e o quanto dá para gastar por dia.</p>${foot('Confirmar')}`, f => {
+    const v = cents(f.amount), id = f.dest.value;
     if (!v) return 'Informe o valor.';
-    if (v > c.left) return `Sobraram ${money(c.left)} em ${onlyMonth(c.ym).toLowerCase()}.`;
-    const move = { id: uid(), amount: v, date: cycleEnd(c.ym, state.startDay), initial: false };
-    if (!commit({ ...state, closed: c.ym, goals: state.goals.map(g => g.id === id ? { ...g, moves: [...g.moves, move] } : g) })) return 'Não foi possível salvar.';
-    say(`${money(v)} guardados em ${goal(id).name}`);
+    if (v > left) return `Sobraram ${money(left)} em ${name}.`;
+    const next = { ...state, closed: state.closed > from ? state.closed : from };
+    if (id) next.goals = state.goals.map(g => g.id === id ? { ...g, moves: [...g.moves, { id: uid(), amount: v, date: cycleEnd(from, state.startDay), initial: false }] } : g);
+    else next.carry = [...state.carry, { id: uid(), from, to: cur, amount: v }];
+    if (!commit(next)) return 'Não foi possível salvar.';
+    say(id ? `${money(v)} guardados em ${goal(id).name}` : `${money(v)} levados para ${now}`);
   });
 }
 
@@ -444,7 +459,11 @@ const actions = {
     scrollTo(0, y);
     view.querySelector(`[data-act=pay][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   },
-  'close-save': closingSheet,
+  surplus: surplusSheet,
+  'carry-del'(id) {
+    const before = state.carry;
+    if (commit({ ...state, carry: before.filter(c => c.id !== id) })) say('A sobra voltou para o mês de origem', () => commit({ ...state, carry: before }));
+  },
   'close-skip'() {
     const before = state.closed;
     if (commit({ ...state, closed: closing(state, today()).ym })) say('Fechamento concluído', () => commit({ ...state, closed: before }));

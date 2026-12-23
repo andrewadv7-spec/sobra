@@ -143,3 +143,11 @@ test('vencimento cai dentro do ciclo e ordena as contas', () => {
   assert.deepEqual(parseState(JSON.stringify(s)).recurring, s.recurring);
   s.recurring[1].due = 32; assert.throws(() => parseState(s));
 });
+test('sobra levada muda de mês sem virar renda', () => {
+  const s = base(); s.carry = [{ id: 'c', from: '2026-05', to: '2026-06', amount: 200000 }];
+  assert.equal(summary(s, '2026-05', '2026-06-10').left, 300000);
+  assert.equal(summary(s, '2026-06', '2026-06-10').left, 550000);
+  assert.equal(incomeOf(s, '2026-06').total, 500000);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
+  s.carry[0].to = '2026-05'; assert.throws(() => parseState(s));
+});

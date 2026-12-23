@@ -84,10 +84,12 @@ export function summary(state, ym, today) {
   for (const t of state.tx) if (t.type === 'expense' && cycleOf(t.date, start) === ym && !(t.cat in env)) { variable += t.amount; add(t.cat, t.amount); }
   // "initial" é o que já existia antes de criar a meta: não sai do mês.
   const saved = sum(state.goals.flatMap(g => g.moves).filter(m => !m.initial && cycleOf(m.date, start) === ym), m => m.amount);
-  const left = inc.total - fixed - variable - saved;
-  const out = { income: inc.total, incomeFixed: inc.fixed, extra: inc.extra, fixed, variable, saved, left, current: ym === cycleOf(today, start), forecast: null, perDay: null,
+  // Sobra levada de um mês para outro: não é renda, só muda de mês.
+  const carriedIn = sum(state.carry.filter(c => c.to === ym), c => c.amount), carriedOut = sum(state.carry.filter(c => c.from === ym), c => c.amount);
+  const left = inc.total + carriedIn - carriedOut - fixed - variable - saved;
+  const out = { income: inc.total, incomeFixed: inc.fixed, extra: inc.extra, fixed, variable, saved, carriedIn, carriedOut, left, current: ym === cycleOf(today, start), forecast: null, perDay: null,
     cats: Object.entries(cats).sort((a, b) => b[1] - a[1]) };
-  if (out.current && inc.total > 0) {
+  if (out.current && inc.total + carriedIn > 0) {
     const daysLeft = daysBetween(today, cycleEnd(ym, start)), prev = shiftMonth(ym, -1); // contando hoje
     out.perDay = Math.floor(left / daysLeft);
     const avg = dailyAvg(state, ym, today) ?? dailyAvg(state, prev, cycleEnd(prev, start));
@@ -168,7 +170,7 @@ export function goalStatus(g, today, start) {
 }
 
 export const DEFAULT_START = 10;
-export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
+export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], carry: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
 
 // A versão 1 guardava só dois totais previstos. Viram itens fixos; se o mês atual já
 // tem lançamentos equivalentes, começam no mês seguinte para não contar em dobro.
@@ -211,6 +213,7 @@ export function parseState(raw, cur = cycleOf(iso(new Date()), DEFAULT_START)) {
       moves: Array.isArray(g.moves) ? g.moves.map(m => ({ id: str(m.id), amount: int(m.amount), date: date(m.date), initial: m.initial === true })) : bad() })),
     incomeGoal: { monthly: nonneg(ig.monthly), final: nonneg(ig.final), base: nonneg(ig.base), from: ig.final ? month(ig.from) : null },
     paid: s.paid === undefined ? [] : Array.isArray(s.paid) ? s.paid.map(str) : bad(),
+    carry: s.carry === undefined ? [] : Array.isArray(s.carry) ? s.carry.map(c => month(c.from) < month(c.to) ? { id: str(c.id), from: c.from, to: c.to, amount: pos(c.amount) } : bad()) : bad(),
     closed: s.closed ? month(s.closed) : null, // último mês com fechamento já tratado
     lastBackup: s.lastBackup ? date(s.lastBackup) : null,
   };

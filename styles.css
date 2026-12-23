@@ -68,3 +68,4 @@ input.amount{font-size:32px;font-weight:700;min-height:64px}
 .cmp{margin-top:10px}.cmp li{padding:10px 0;border-top:1px solid var(--line)}.cmp small{display:block;font-size:14px}.cmp li>span:last-child{white-space:nowrap}
 .item small{white-space:normal}
 .warn{color:var(--warn)}
+.wide.use{margin-top:16px}.list li.row{padding:10px 0}
