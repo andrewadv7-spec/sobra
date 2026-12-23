@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -107,4 +107,30 @@ test('mês que começa no dia 10', () => {
   assert.equal(g('2027-08-10'), 10000); assert.equal(g('2027-08-09'), 11250);
   const { startDay, ...old } = s; assert.equal(parseState(old).startDay, 10);
   assert.throws(() => parseState({ ...s, startDay: 31 }));
+});
+test('fechamento aparece uma vez, com a sobra do mês anterior', () => {
+  const s = { ...emptyState(), closed: '2026-11' }; s.recurring = [rec('income', 100000, 'Renda', '2026-12')];
+  s.tx = [tx('expense', 30000, 'Lazer', '2027-01-09')];
+  assert.equal(closing(s, '2027-01-09'), null);
+  assert.deepEqual(closing(s, '2027-01-10'), { ym: '2026-12', left: 70000 });
+  s.goals = [{ moves: [{ amount: 70000, date: '2027-01-09', initial: false }] }];
+  assert.equal(closing(s, '2027-01-10'), null);
+  assert.equal(summary(s, '2027-01', '2027-01-10').left, 100000);
+  s.goals = []; s.closed = '2026-12'; assert.equal(closing(s, '2027-01-10'), null);
+});
+test('contas: previsão fica fora e pagas saem do total em aberto', () => {
+  const s = base(); s.recurring.push(rec('expense', 9000, 'Contas', '2026-06'), rec('expense', 80000, 'Mercado', '2026-06', true));
+  s.paid = [paidKey('2026-06', s.recurring[1].id)];
+  const b = bills(s, '2026-06');
+  assert.equal(b.items.length, 2); assert.equal(b.open, 9000); assert.equal(b.items[1].paid, true);
+  assert.equal(bills(s, '2026-07').open, 159000);
+});
+test('comparação vai até o mesmo dia do ciclo e exige mês inteiro', () => {
+  const s = emptyState();
+  s.tx = [tx('expense', 1000, 'Lazer', '2026-12-12'), tx('expense', 5000, 'Mercado', '2026-12-20'), tx('expense', 4000, 'Lazer', '2027-01-15')];
+  assert.deepEqual(compare(s, '2026-12', '2026-12-22'), { since: '2027-01-10' });
+  assert.deepEqual(compare(s, '2027-01', '2027-01-15').rows, [{ cat: 'Lazer', now: 4000, before: 1000, diff: 3000 }]);
+  assert.equal(compare(s, '2027-01', '2027-01-20').diff, -2000);
+  assert.equal(compare(s, '2027-01', '2027-02-20').diff, -2000);
+  s.tx[0].date = '2026-12-19'; assert.equal(compare(s, '2027-01', '2027-01-15').since, '2027-02-10');
 });

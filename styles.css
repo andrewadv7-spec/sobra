@@ -59,3 +59,11 @@ input.amount{font-size:32px;font-weight:700;min-height:64px}
 .pickinfo{margin-top:14px}
 .ink{color:var(--ink)}
 .monthbar div{text-align:center}
+.acts{display:flex;gap:8px;margin-top:14px}.acts button{flex:1;margin-top:0}
+.closing{margin:0 0 12px;border:2px solid var(--c3)}.closing h2{margin:0 0 4px}
+.under{margin:-4px 0 10px}
+.bills li{display:flex;align-items:center;gap:4px}.bills .item{flex:1;min-width:0}
+.tick{flex:none;width:44px;padding:0;margin-left:-10px;display:grid;place-items:center}.tick i{display:grid;place-items:center;width:26px;height:26px;border:2px solid var(--mute);border-radius:8px;font-style:normal;font-size:16px;line-height:1}
+.tick[aria-checked=true] i{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}.paid .item{color:var(--mute)}
+.cmp{margin-top:10px}.cmp li{padding:10px 0;border-top:1px solid var(--line)}.cmp small{display:block;font-size:14px}.cmp li>span:last-child{white-space:nowrap}
+.item small{white-space:normal}

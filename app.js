@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -23,6 +23,8 @@ let state = emptyState(), broken = false, tab = 'month', ym, lastDay = today(), 
 try { const raw = localStorage.getItem(KEY); if (raw) state = parseState(raw); }
 catch { broken = true; } // não sobrescreve dados que não conseguimos ler
 ym = thisMonth();
+// Quem ainda não tinha fechamento começa a contar do mês atual.
+if (!state.closed) { state.closed = shiftMonth(ym, -1); if (!broken && localStorage.getItem(KEY)) try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* tenta de novo no próximo salvamento */ } }
 
 function commit(next) {
   if (broken) { say('Os dados salvos estão ilegíveis. Restaure um backup em Ajustes, no fim da tela Mês.'); return false; }
@@ -47,10 +49,39 @@ const newest = list => list.sort((a, b) => b.date.localeCompare(a.date) || b.id.
 const planRow = (r, m) => { const n = partNo(r, m), rest = r.parts - n;
   return `<li><button class="row item" data-act="plan-edit" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${n < 1 ? `${r.parts} parcelas a partir de ${monthName(r.from).toLowerCase()}` : `Parcela ${n}/${r.parts} · ${rest ? 'faltam ' + money(rest * r.amount) : 'última parcela'}`}</small></span><span>− ${money(r.amount)}</span></button></li>`; };
 
+const onlyMonth = m => monthName(m).split(' ')[0];
+
+function closingCard() {
+  const c = closing(state, today());
+  if (!c) return '';
+  const name = onlyMonth(c.ym), open = openGoals().length;
+  if (c.left < 0) return `<section class="card look closing"><h2>${name} fechou</h2><p>Faltaram <b class="bad">${money(-c.left)}</b>: os gastos passaram da renda.</p><div class="acts"><button class="soft" data-act="close-skip">Entendi</button></div></section>`;
+  return `<section class="card look closing"><h2>${name} fechou</h2><p>Sobraram <b>${money(c.left)}</b>. ${open ? 'Quer guardar em uma meta?' : 'Crie uma meta para guardar esse valor.'}</p>
+    <div class="acts">${open ? '<button class="primary" data-act="close-save">Guardar</button>' : '<button class="primary" data-act="goal-new">Criar meta</button>'}<button class="soft" data-act="close-skip">Não guardar</button></div></section>`;
+}
+
+function billsSection(m, current) {
+  const b = bills(state, m);
+  if (!b.items.length) return '';
+  return `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : ''}
+  <ul class="card list bills">${b.items.map(({ r, paid }) => { const n = r.parts && partNo(r, m), rest = r.parts - n;
+    return `<li class="${paid ? 'paid' : ''}"><button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}"><i>${paid ? '✓' : ''}</i></button>
+      <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}</small></span><span>${money(r.amount)}</span></button></li>`; }).join('')}</ul>`;
+}
+
+function compareSection(m) {
+  const c = compare(state, m, today());
+  if (!c || (c.since && m !== thisMonth())) return '';
+  if (c.since) return `<h2>Comparação</h2><div class="card empty"><p>Começa em ${shortDate(c.since)}, quando houver um mês inteiro de lançamentos para comparar.</p></div>`;
+  const name = onlyMonth(c.prev).toLowerCase(), rows = c.rows.filter(r => r.diff).slice(0, 5);
+  const word = d => d > 0 ? `<b class="bad">↑ ${money(d)} a mais</b>` : `<b class="good">↓ ${money(-d)} a menos</b>`;
+  return `<h2>Comparado com ${name}</h2><section class="card"><p>${c.diff ? `Você lançou ${word(c.diff)} em gastos` : 'Você lançou o mesmo valor em gastos'}${c.current ? ` que até este mesmo dia de ${name}` : ` que em ${name}`}.</p>
+    ${rows.length ? `<ul class="cmp">${rows.map(r => `<li class="row"><span><b>${esc(r.cat)}</b><small class="mute">${money(r.before)} → ${money(r.now)}</small></span><span class="small">${word(r.diff)}</span></li>`).join('')}</ul>` : ''}</section>`;
+}
+
 function monthView() {
   const r = summary(state, ym, today());
   const list = newest(state.tx.filter(t => cyc(t.date) === ym));
-  const plans = activeIn(state.recurring, ym).filter(x => x.parts);
   const flex = n => `flex:${Math.max(0, n)} 0 0`;
   const end = cycleEnd(ym, state.startDay), wait = Math.round((asDate(end) - asDate(today())) / 864e5) + 1;
   let look = '';
@@ -62,7 +93,7 @@ function monthView() {
     look = `<section class="card look">${look}</section>`;
   }
   const max = r.cats[0]?.[1] || 1;
-  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><div><h1>${monthName(ym)}</h1><p class="small mute">${period(ym)}</p></div><button data-act="next" aria-label="Próximo mês" ${ym >= thisMonth() ? 'disabled' : ''}>›</button></div>
+  return `<div class="row monthbar"><button data-act="prev" aria-label="Mês anterior">‹</button><div><h1>${monthName(ym)}</h1><p class="small mute">${period(ym)}</p></div><button data-act="next" aria-label="Próximo mês" ${ym >= thisMonth() ? 'disabled' : ''}>›</button></div>${r.current ? closingCard() : ''}
   <section class="card"><p class="mute">${r.current ? 'Ainda sobra' : 'Sobrou no mês'}</p>
     <p class="big ${r.left < 0 ? 'bad' : ''}">${money(r.left)}</p>
     <div class="split" aria-hidden="true"><i class="c1" style="${flex(r.fixed)}"></i><i class="c2" style="${flex(r.variable)}"></i><i class="c3" style="${flex(r.saved)}"></i><i class="c4" style="${flex(r.left)}"></i></div>
@@ -70,8 +101,9 @@ function monthView() {
     <div><dt><i class="c1"></i>Fixos e parcelas</dt><dd>${money(r.fixed)}</dd></div>
     <div><dt><i class="c2"></i>Outros gastos</dt><dd>${money(r.variable)}</dd></div>
     <div><dt><i class="c3"></i>Guardado em metas</dt><dd>${money(r.saved)}</dd></div></dl></section>${look}
-  ${plans.length ? `<h2>Parcelas do mês</h2><ul class="card list">${plans.map(x => planRow(x, ym)).join('')}</ul>` : ''}
+  ${billsSection(ym, r.current)}
   ${r.cats.length ? `<h2>Para onde vai</h2><section class="card">${r.cats.map(([c, v]) => `<div class="cat"><div class="row"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('')}</section>` : ''}
+  ${compareSection(ym)}
   <h2>Lançamentos</h2>${list.length ? `<ul class="card list">${list.map(txItem).join('')}</ul>`
     : `<div class="card empty"><p>Nada lançado neste mês. Toque em Lançar para registrar um gasto do dia a dia ou uma renda extra.</p></div>`}
   <button class="soft wide" data-act="backup">Ajustes e backup</button>`;
@@ -276,8 +308,11 @@ function recSheet(kind, r) {
     const patch = { name: f.rname.value.trim(), amount: cents(f.amount), cat: inc ? 'Renda' : f.cat.value, flex: !inc && f.flex.checked };
     if (!patch.name) return 'Dê um nome.';
     if (!patch.amount) return 'Informe o valor.';
-    const recurring = r ? editRecurring(state.recurring, r.id, patch, cur, uid()) : [...state.recurring, { id: uid(), kind, ...patch, from: f.from.value, to: null }];
-    if (!commit({ ...state, recurring })) return 'Não foi possível salvar.';
+    const newId = uid();
+    const recurring = r ? editRecurring(state.recurring, r.id, patch, cur, newId) : [...state.recurring, { id: uid(), kind, ...patch, from: f.from.value, to: null }];
+    // Se a edição criou uma versão nova do item, a marca de pago deste mês vai junto.
+    const paid = r && r.from < cur ? state.paid.map(k => k === paidKey(cur, r.id) ? paidKey(cur, newId) : k) : state.paid;
+    if (!commit({ ...state, recurring, paid })) return 'Não foi possível salvar.';
     const dup = !r && !patch.flex && f.from.value <= cur && state.tx.some(t => t.type === kind && cyc(t.date) === cur && (inc ? t.cat === 'Salário' : t.cat === patch.cat));
     say(dup ? `Salvo. Já existe lançamento de ${inc ? 'Salário' : patch.cat} neste mês: veja se não está repetido.` : 'Salvo');
   });
@@ -296,6 +331,23 @@ function incomeGoalSheet() {
     const final = cents(f.final);
     if (!commit({ ...state, incomeGoal: { monthly: cents(f.monthly), final, base: final ? cents(f.base) : 0, from: final ? g.from || thisMonth() : null } })) return 'Não foi possível salvar.';
     say('Metas salvas');
+  });
+}
+
+// Metas que ainda recebem dinheiro, a de prazo mais próximo primeiro.
+const openGoals = () => state.goals.filter(g => !goalStatus(g, today(), state.startDay).done).sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
+
+function closingSheet() {
+  const c = closing(state, today()), goals = openGoals();
+  openSheet(`<h1>Guardar a sobra de ${onlyMonth(c.ym).toLowerCase()}</h1><p class="mute small">Sai do mês que fechou e não mexe na sobra deste mês.</p>
+    <label><span>Valor</span>${amount('amount', c.left, 'amount')}</label>
+    <fieldset><legend>Meta</legend><div class="chips">${goals.map((g, i) => `<label><input type="radio" name="goal" value="${esc(g.id)}" ${i ? '' : 'checked'}><span>${esc(g.name)}</span></label>`).join('')}</div></fieldset>${foot('Guardar')}`, f => {
+    const v = cents(f.amount), id = f.goal.value;
+    if (!v) return 'Informe o valor.';
+    if (v > c.left) return `Sobraram ${money(c.left)} em ${onlyMonth(c.ym).toLowerCase()}.`;
+    const move = { id: uid(), amount: v, date: cycleEnd(c.ym, state.startDay), initial: false };
+    if (!commit({ ...state, closed: c.ym, goals: state.goals.map(g => g.id === id ? { ...g, moves: [...g.moves, move] } : g) })) return 'Não foi possível salvar.';
+    say(`${money(v)} guardados em ${goal(id).name}`);
   });
 }
 
@@ -369,7 +421,18 @@ const actions = {
     sheet.close();
   },
   'rec-new': kind => recSheet(kind),
-  'rec-edit': id => { const r = state.recurring.find(x => x.id === id); recSheet(r.kind, r); },
+  'rec-edit': id => { const r = state.recurring.find(x => x.id === id); if (r.to && r.to < thisMonth()) say('Este item já foi alterado ou encerrado. Edite a versão atual em Fixos.'); else recSheet(r.kind, r); },
+  pay(id) {
+    const k = paidKey(ym, id), was = state.paid.includes(k), y = scrollY;
+    commit({ ...state, paid: was ? state.paid.filter(x => x !== k) : [...state.paid, k] });
+    scrollTo(0, y);
+    view.querySelector(`[data-act=pay][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  },
+  'close-save': closingSheet,
+  'close-skip'() {
+    const before = state.closed;
+    if (commit({ ...state, closed: closing(state, today()).ym })) say('Fechamento concluído', () => commit({ ...state, closed: before }));
+  },
   'plan-edit': id => planSheet(state.recurring.find(x => x.id === id)),
   'plan-del'() {
     const before = state.recurring;

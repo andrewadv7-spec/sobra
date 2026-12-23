@@ -96,6 +96,50 @@ export function summary(state, ym, today) {
   return out;
 }
 
+// Contas com valor certo (fixos e parcelas) do mês, as não pagas primeiro.
+export const paidKey = (ym, id) => `${ym}:${id}`;
+export function bills(state, ym) {
+  const items = activeIn(state.recurring, ym).filter(r => r.kind === 'expense' && !r.flex)
+    .map(r => ({ r, paid: state.paid.includes(paidKey(ym, r.id)) }))
+    .sort((a, b) => a.paid - b.paid || b.r.amount - a.r.amount);
+  return { items, open: sum(items.filter(i => !i.paid), i => i.r.amount) };
+}
+
+// Fechamento: o mês anterior, se teve renda e ainda não foi tratado.
+export function closing(state, today) {
+  const prev = shiftMonth(cycleOf(today, state.startDay), -1);
+  if (!state.closed || state.closed >= prev) return null;
+  const r = summary(state, prev, today);
+  return r.income > 0 && r.left !== 0 ? { ym: prev, left: r.left } : null;
+}
+
+// Compara os gastos lançados com os do mês anterior. No mês atual, só até o mesmo dia do ciclo.
+// Exige um mês anterior registrado desde o começo (até 4 dias de folga); antes disso devolve "since".
+export function compare(state, ym, today) {
+  const { tx, startDay } = state;
+  if (!tx.length) return null;
+  const first = tx.reduce((m, t) => (t.date < m ? t.date : m), tx[0].date);
+  const c = cycleOf(first, startDay), full = first <= addDays(cycleStart(c, startDay), 4) ? c : shiftMonth(c, 1);
+  if (ym <= full) return { since: cycleStart(shiftMonth(full, 1), startDay) };
+  const prev = shiftMonth(ym, -1), current = ym === cycleOf(today, startDay);
+  let until = cycleEnd(prev, startDay);
+  if (current) {
+    const same = addDays(cycleStart(prev, startDay), daysBetween(cycleStart(ym, startDay), today) - 1);
+    if (same < until) until = same;
+  }
+  const cats = {};
+  for (const t of tx) {
+    if (t.type !== 'expense') continue;
+    const m = cycleOf(t.date, startDay), v = cats[t.cat] || { now: 0, before: 0 };
+    if (m === ym && (!current || t.date <= today)) v.now += t.amount;
+    else if (m === prev && t.date <= until) v.before += t.amount;
+    else continue;
+    cats[t.cat] = v;
+  }
+  const rows = Object.entries(cats).map(([cat, v]) => ({ cat, ...v, diff: v.now - v.before })).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+  return { prev, current, rows, diff: sum(rows, r => r.diff) };
+}
+
 export function goalStatus(g, today, start) {
   const ym = cycleOf(today, start);
   const saved = sum(g.moves, m => m.amount);
@@ -118,7 +162,7 @@ export function goalStatus(g, today, start) {
 }
 
 export const DEFAULT_START = 10;
-export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
+export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
 
 // A versão 1 guardava só dois totais previstos. Viram itens fixos; se o mês atual já
 // tem lançamentos equivalentes, começam no mês seguinte para não contar em dobro.
@@ -159,6 +203,8 @@ export function parseState(raw, cur = cycleOf(iso(new Date()), DEFAULT_START)) {
     goals: s.goals.map(g => ({ id: str(g.id), name: str(g.name), target: pos(g.target), deadline: g.deadline ? date(g.deadline) : null,
       moves: Array.isArray(g.moves) ? g.moves.map(m => ({ id: str(m.id), amount: int(m.amount), date: date(m.date), initial: m.initial === true })) : bad() })),
     incomeGoal: { monthly: nonneg(ig.monthly), final: nonneg(ig.final), base: nonneg(ig.base), from: ig.final ? month(ig.from) : null },
+    paid: s.paid === undefined ? [] : Array.isArray(s.paid) ? s.paid.map(str) : bad(),
+    closed: s.closed ? month(s.closed) : null, // último mês com fechamento já tratado
     lastBackup: s.lastBackup ? date(s.lastBackup) : null,
   };
 }
