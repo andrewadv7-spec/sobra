@@ -42,7 +42,7 @@ function say(text, undo) {
 }
 
 /* ---------- Telas ---------- */
-const txItem = t => `<li><button class="row item" data-act="edit" data-id="${esc(t.id)}"><span><b>${esc(t.note || t.cat)}</b><small>${dayName(t.date)}${t.note ? ' · ' + esc(t.cat) : ''}</small></span><span class="${t.type === 'income' ? 'good' : ''}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</span></button></li>`;
+const txItem = t => `<li><button class="row item" data-act="edit" data-id="${esc(t.id)}"><span><b>${esc(t.note || t.cat)}</b><small>${dayName(t.date)}${t.note ? ' · ' + esc(t.cat) : ''}</small></span><span class="${t.type === 'income' ? 'good' : 'bad'}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</span></button></li>`;
 const newest = list => list.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
 // Parcelas: "Bicicleta · Parcela 3/10".
