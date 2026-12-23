@@ -64,8 +64,10 @@ function dueText(due, paid, current) {
   if (!due) return '';
   if (paid || !current) return `Vencimento ${shortDate(due)}`;
   const n = due >= today() ? daysBetween(today(), due) - 1 : 1 - daysBetween(due, today());
-  if (n < 0) return `<b class="bad">Venceu ${n === -1 ? 'ontem' : `há ${-n} dias`}</b>`;
-  return n === 0 ? '<b class="bad">Vence hoje</b>' : n === 1 ? '<b class="ink">Vence amanhã</b>' : `Vence em ${shortDate(due)}`;
+  // Vermelho até 5 dias (ou vencida), amarelo até 10, verde acima disso.
+  const color = n <= 5 ? 'bad' : n <= 10 ? 'warn' : 'good';
+  const text = n < -1 ? `Venceu há ${-n} dias` : n === -1 ? 'Venceu ontem' : n === 0 ? 'Vence hoje' : n === 1 ? 'Vence amanhã' : `Vence em ${shortDate(due)}`;
+  return `<b class="${color}">${text}</b>`;
 }
 
 function billsSection(m, current) {
