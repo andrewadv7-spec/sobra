@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory, upcoming, lastMonth } from '../calc.js';
+import { summary, goalStatus, emptyState, parseState, shiftMonth, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, cycleOf, cycleEnd, closing, bills, compare, paidKey, dueDate, goalHistory, upcoming, lastMonth, dueSoon } from '../calc.js';
 const empty = () => ({ ...emptyState(), startDay: 1 }); // mês de calendário; o ciclo do dia 10 tem testes próprios
 let n = 0;
 const tx = (type, amount, cat, date) => ({ id: String(n++), type, amount, cat, note: '', date });
@@ -134,14 +134,24 @@ test('comparação vai até o mesmo dia do ciclo e exige mês inteiro', () => {
   assert.equal(compare(s, '2027-01', '2027-02-20').diff, -2000);
   s.tx[0].date = '2026-12-19'; assert.equal(compare(s, '2027-01', '2027-01-15').since, '2027-02-10');
 });
-test('vencimento cai dentro do ciclo e ordena as contas', () => {
-  assert.equal(dueDate(15, '2026-12', 10), '2026-12-15'); assert.equal(dueDate(5, '2026-12', 10), '2027-01-05');
-  assert.equal(dueDate(10, '2026-12', 10), '2026-12-10'); assert.equal(dueDate(31, '2027-02', 10), '2027-02-28');
+test('vencimento segue o calendário e ordena as contas', () => {
+  assert.equal(dueDate(2, '2026-12'), '2026-12-02'); assert.equal(dueDate(31, '2027-02'), '2027-02-28');
   const s = emptyState();
-  s.recurring = [rec('expense', 100, 'Contas', '2026-12'), { ...rec('expense', 1, 'Contas', '2026-12'), due: 5 }, { ...rec('expense', 1, 'Contas', '2026-12'), due: 20 }];
-  assert.deepEqual(bills(s, '2026-12').items.map(i => i.due), ['2026-12-20', '2027-01-05', null]);
+  s.recurring = [rec('expense', 100, 'Contas', '2026-12'), { ...rec('expense', 1, 'Contas', '2026-12'), due: 20 }, { ...rec('expense', 7, 'Contas', '2026-12'), due: 2 }];
+  assert.deepEqual(bills(s, '2026-12').items.map(i => i.due), ['2026-12-02', '2026-12-20', null]);
+  assert.deepEqual(dueSoon(s, '2026-12').map(i => i.due), ['2027-01-02']); // vence antes de receber em 10/01
+  assert.deepEqual(dueSoon({ ...s, startDay: 1 }, '2026-12'), []);
   assert.deepEqual(parseState(JSON.stringify(s)).recurring, s.recurring);
   s.recurring[1].due = 32; assert.throws(() => parseState(s));
+});
+test('parcelas antigas passam para o mês do calendário uma única vez', () => {
+  const { dueByCalendar, ...old } = emptyState();
+  const plan = (id, due) => planItem({ id, name: id, amount: 1, cat: 'Outros', from: '2026-11', parts: 3, due });
+  old.recurring = [plan('a', 5), plan('b', 15)]; old.paid = ['2026-11:a', '2026-11:b'];
+  const s = parseState(old);
+  assert.deepEqual(s.recurring.map(r => [r.from, r.to]), [['2026-12', '2027-02'], ['2026-11', '2027-01']]);
+  assert.deepEqual(s.paid, ['2026-12:a', '2026-11:b']);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
 });
 test('sobra levada muda de mês sem virar renda', () => {
   const s = base(); s.carry = [{ id: 'c', from: '2026-05', to: '2026-06', amount: 200000 }];

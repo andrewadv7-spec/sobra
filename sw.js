@@ -1,6 +1,6 @@
 // Aumente VERSION a cada publicação: o app só troca de arquivos quando este número muda,
 // e troca todos juntos, para nunca misturar versões.
-const VERSION = 12;
+const VERSION = 13;
 const CACHE = `sobra-v${VERSION}`;
 const FILES = ['./', 'app.js', 'calc.js', 'styles.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE)

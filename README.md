@@ -19,6 +19,7 @@ Aumente `VERSION` em `sw.js` e envie para a branch `main`. Sem isso, os celulare
 ## Como os cálculos funcionam
 
 - O mês vai do dia de recebimento (padrão: 10) até a véspera do próximo e leva o nome do mês em que começa.
+- Contas com vencimento seguem o mês do calendário (02/12 é de dezembro). As do mês seguinte que vencem antes do pagamento aparecem também como aviso no mês atual.
 - Sobra = renda fixa + extras − gastos fixos − outros gastos − guardado em metas.
 - Renda e gastos fixos entram sozinhos todo mês. Mudanças valem do mês atual em diante.
 - Gasto fixo marcado como previsão (ex.: mercado): os lançamentos da categoria abatem do previsto; só o excedente soma.

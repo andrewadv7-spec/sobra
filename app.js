@@ -1,4 +1,4 @@
-import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory, upcoming, lastMonth } from './calc.js';
+import { EXPENSE, INCOME, FIXED, iso, shiftMonth, summary, goalStatus, emptyState, parseState, activeIn, envelopes, loggedIn, editRecurring, removeRecurring, incomeOf, incomeGoalStatus, planItem, partNo, MAX_PARTS, cycleOf, cycleStart, cycleEnd, bills, paidKey, closing, compare, dueDate, daysBetween, goalHistory, upcoming, lastMonth, dueSoon } from './calc.js';
 
 const KEY = 'sobra:v1';
 const $ = s => document.querySelector(s);
@@ -70,13 +70,24 @@ function dueText(due, paid, current) {
   return `<b class="${color}">${text}</b>`;
 }
 
+// "live": mostra quanto falta para vencer; "tick": permite marcar como paga.
+function billRow({ r, paid, due }, m, live, tick) {
+  const n = r.parts && partNo(r, m), rest = r.parts - n;
+  return `<li class="${paid ? 'paid' : ''}">${tick ? `<button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}" data-month="${m}"><i>${paid ? '✓' : ''}</i></button>` : ''}
+      <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}${due ? `<br>${dueText(due, paid, live)}` : ''}</small></span><span>${money(r.amount)}</span></button></li>`;
+}
+
 function billsSection(m, current) {
   const b = bills(state, m), future = m > thisMonth();
-  if (!b.items.length) return '';
-  return `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : future ? `<p class="under">Total: <b>${money(b.open)}</b></p>` : ''}
-  <ul class="card list bills">${b.items.map(({ r, paid, due }) => { const n = r.parts && partNo(r, m), rest = r.parts - n;
-    return `<li class="${paid ? 'paid' : ''}">${future ? '' : `<button class="tick" role="checkbox" aria-checked="${paid}" aria-label="${esc(r.name)}: paga" data-act="pay" data-id="${esc(r.id)}"><i>${paid ? '✓' : ''}</i></button>`}
-      <button class="row item" data-act="${r.parts ? 'plan-edit' : 'rec-edit'}" data-id="${esc(r.id)}"><span><b>${esc(r.name)}</b><small>${paid ? 'Paga · ' : ''}${r.parts ? `Parcela ${n}/${r.parts}${paid ? '' : rest ? ' · faltam ' + money(rest * r.amount) : ' · última parcela'}` : esc(r.cat)}${due ? `<br>${dueText(due, paid, current)}` : ''}</small></span><span>${money(r.amount)}</span></button></li>`; }).join('')}</ul>`;
+  let html = '';
+  if (b.items.length) html = `<h2>Contas do mês</h2>${current ? `<p class="under">${b.open ? `Falta pagar <b>${money(b.open)}</b>. Esse valor já foi descontado da sobra.` : '<span class="good">Tudo pago neste mês.</span>'}</p>` : future ? `<p class="under">Total: <b>${money(b.total)}</b></p>` : ''}
+  <ul class="card list bills">${b.items.map(i => billRow(i, m, current, !future)).join('')}</ul>`;
+  if (!current) return html;
+  const soon = dueSoon(state, m), next = shiftMonth(m, 1), name = onlyMonth(next).toLowerCase();
+  if (!soon.length) return html;
+  const open = soon.reduce((a, i) => a + (i.paid ? 0 : i.r.amount), 0);
+  return `${html}<h2>Vencem antes de você receber</h2><p class="under">${open ? `Separe <b>${money(open)}</b>. São contas de ${name}, então ainda não saíram da sobra deste mês.` : `<span class="good">Tudo pago.</span> São contas de ${name}.`}</p>
+  <ul class="card list bills">${soon.map(i => billRow(i, next, true, true)).join('')}</ul>`;
 }
 
 function compareSection(m) {
@@ -264,7 +275,7 @@ function txSheet(t, type = t?.type || 'expense') {
       const parts = +f.parts.value;
       if (!(parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
       if (parts > 1) {
-        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: cyc(item.date), parts, due: +item.date.slice(8) });
+        const plan = planItem({ id: item.id, name: item.note || item.cat, amount: item.amount, cat: item.cat, from: item.date.slice(0, 7), parts, due: +item.date.slice(8) });
         if (!commit({ ...state, recurring: [...state.recurring, plan] })) return 'Não foi possível salvar.';
         return say(`${parts} parcelas salvas, até ${monthName(plan.to).toLowerCase()}`);
       }
@@ -282,7 +293,7 @@ function txSheet(t, type = t?.type || 'expense') {
     form.querySelector('#dlabel').textContent = many ? 'Data da primeira parcela' : 'Data';
     const p = form.querySelector('#phint');
     p.hidden = !many;
-    if (many) p.textContent = planText(n, cents(form.amount), form.date.value && cyc(form.date.value));
+    if (many) p.textContent = planText(n, cents(form.amount), form.date.value.slice(0, 7));
   };
   form.oninput = hint; hint();
   if (!t) form.amount.focus();
@@ -295,7 +306,7 @@ const planText = (n, v, from) => `${n} × ${money(v)} = ${money(n * v)}.${from ?
 // Corrige o parcelamento inteiro, inclusive as parcelas que já passaram.
 function planSheet(r) {
   sheet.dataset.id = r.id;
-  const first = r.due ? dueDate(r.due, r.from, state.startDay) : cycleStart(r.from, state.startDay);
+  const first = r.due ? dueDate(r.due, r.from) : cycleStart(r.from, state.startDay);
   const cats = EXPENSE.includes(r.cat) ? EXPENSE : [...EXPENSE, r.cat];
   const form = openSheet(`<h1>Editar parcelamento</h1><p class="mute small">A mudança vale para todas as parcelas.</p>
     <label><span>Descrição</span><input name="rname" maxlength="60" autocomplete="off" value="${esc(r.name)}"></label>
@@ -310,11 +321,11 @@ function planSheet(r) {
     if (!(Number.isInteger(parts) && parts >= 1 && parts <= MAX_PARTS)) return `Informe de 1 a ${MAX_PARTS} parcelas.`;
     if (!f.date.value) return 'Informe a data da primeira parcela.';
     const next = planItem({ ...r, name, amount: v, parts, cat: f.cat.value });
-    if (f.date.value !== first) Object.assign(next, planItem({ ...next, from: cyc(f.date.value), due: +f.date.value.slice(8) }));
+    if (f.date.value !== first) Object.assign(next, planItem({ ...next, from: f.date.value.slice(0, 7), due: +f.date.value.slice(8) }));
     if (!commit({ ...state, recurring: state.recurring.map(x => x.id === r.id ? next : x) })) return 'Não foi possível salvar.';
     say('Parcelamento salvo');
   });
-  const hint = () => { form.querySelector('#phint').textContent = +form.parts.value > 0 ? planText(+form.parts.value, cents(form.amount), form.date.value && cyc(form.date.value)) : ''; };
+  const hint = () => { form.querySelector('#phint').textContent = +form.parts.value > 0 ? planText(+form.parts.value, cents(form.amount), form.date.value.slice(0, 7)) : ''; };
   form.oninput = hint; hint();
 }
 
@@ -338,7 +349,7 @@ function recSheet(kind, r) {
     const newId = uid();
     const recurring = r ? editRecurring(state.recurring, r.id, patch, cur, newId) : [...state.recurring, { id: uid(), kind, ...patch, from: f.from.value, to: null }];
     // Se a edição criou uma versão nova do item, a marca de pago deste mês vai junto.
-    const paid = r && r.from < cur ? state.paid.map(k => k === paidKey(cur, r.id) ? paidKey(cur, newId) : k) : state.paid;
+    const paid = r && r.from < cur ? state.paid.map(k => k.slice(8) === r.id && k.slice(0, 7) >= cur ? paidKey(k.slice(0, 7), newId) : k) : state.paid;
     if (!commit({ ...state, recurring, paid })) return 'Não foi possível salvar.';
     const dup = !r && !patch.flex && f.from.value <= cur && state.tx.some(t => t.type === kind && cyc(t.date) === cur && (inc ? t.cat === 'Salário' : t.cat === patch.cat));
     say(dup ? `Salvo. Já existe lançamento de ${inc ? 'Salário' : patch.cat} neste mês: veja se não está repetido.` : 'Salvo');
@@ -497,11 +508,11 @@ const actions = {
   },
   'rec-new': kind => recSheet(kind),
   'rec-edit': id => { const r = state.recurring.find(x => x.id === id); if (r.to && r.to < thisMonth()) say('Este item já foi alterado ou encerrado. Edite a versão atual em Fixos.'); else recSheet(r.kind, r); },
-  pay(id) {
-    const k = paidKey(ym, id), was = state.paid.includes(k), y = scrollY;
+  pay(id, el) {
+    const m = el.dataset.month, k = paidKey(m, id), was = state.paid.includes(k), y = scrollY;
     commit({ ...state, paid: was ? state.paid.filter(x => x !== k) : [...state.paid, k] });
     scrollTo(0, y);
-    view.querySelector(`[data-act=pay][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    view.querySelector(`[data-act=pay][data-month="${m}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   },
   surplus: surplusSheet,
   'carry-del'(id) {

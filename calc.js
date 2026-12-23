@@ -98,19 +98,25 @@ export function summary(state, ym, today) {
   return out;
 }
 
-// Data em que o dia de vencimento cai dentro do mês do app. Dia 31 vira o último dia em meses curtos.
-export function dueDate(day, ym, start) {
-  const m = day >= start ? ym : shiftMonth(ym, 1), last = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
-  return `${m}-${String(Math.min(day, last)).padStart(2, '0')}`;
+// O vencimento segue o calendário, não o ciclo: dia 2 de dezembro é conta de dezembro,
+// mesmo que o mês do app comece no dia 10. Dia 31 vira o último dia em meses curtos.
+export function dueDate(day, ym) {
+  const last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
+  return `${ym}-${String(Math.min(day, last)).padStart(2, '0')}`;
 }
 
 // Contas com valor certo (fixos e parcelas) do mês: não pagas primeiro, por vencimento.
 export const paidKey = (ym, id) => `${ym}:${id}`;
 export function bills(state, ym) {
   const items = activeIn(state.recurring, ym).filter(r => r.kind === 'expense' && !r.flex)
-    .map(r => ({ r, paid: state.paid.includes(paidKey(ym, r.id)), due: r.due ? dueDate(r.due, ym, state.startDay) : null }))
+    .map(r => ({ r, paid: state.paid.includes(paidKey(ym, r.id)), due: r.due ? dueDate(r.due, ym) : null }))
     .sort((a, b) => a.paid - b.paid || (a.due || '9999').localeCompare(b.due || '9999') || b.r.amount - a.r.amount);
-  return { items, open: sum(items.filter(i => !i.paid), i => i.r.amount) };
+  return { items, open: sum(items.filter(i => !i.paid), i => i.r.amount), total: sum(items, i => i.r.amount) };
+}
+// Contas do mês seguinte que vencem antes de o ciclo atual acabar (antes do próximo pagamento).
+export function dueSoon(state, ym) {
+  const end = cycleEnd(ym, state.startDay);
+  return bills(state, shiftMonth(ym, 1)).items.filter(i => i.due && i.due <= end);
 }
 
 // Contas já conhecidas dos próximos meses: fixos (com previsões) e parcelas.
@@ -208,7 +214,7 @@ export function goalHistory(g, today, start) {
 }
 
 export const DEFAULT_START = 10;
-export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], carry: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
+export const emptyState = () => ({ v: 2, startDay: DEFAULT_START, tx: [], recurring: [], goals: [], paid: [], dueByCalendar: true, carry: [], closed: null, incomeGoal: { monthly: 0, final: 0, base: 0, from: null }, lastBackup: null });
 
 // A versão 1 guardava só dois totais previstos. Viram itens fixos; se o mês atual já
 // tem lançamentos equivalentes, começam no mês seguinte para não contar em dobro.
@@ -237,9 +243,16 @@ export function parseState(raw, cur = cycleOf(iso(new Date()), DEFAULT_START)) {
   if (s.v !== 2 || !Array.isArray(s.recurring) || !s.incomeGoal) bad();
   const ig = s.incomeGoal;
   const startDay = s.startDay ?? DEFAULT_START;
+  // Antes, parcela com vencimento anterior ao dia do pagamento ficava no mês do ciclo.
+  // Passa para o mês do calendário, mantendo as datas reais e as marcas de pago.
+  if (!s.dueByCalendar) {
+    const moved = new Set(s.recurring.filter(r => r.parts && r.due && r.due < startDay).map(r => r.id));
+    s = { ...s, recurring: s.recurring.map(r => moved.has(r.id) ? { ...r, from: shiftMonth(month(r.from), 1) } : r),
+      paid: s.paid?.map(k => moved.has(str(k).slice(8)) ? paidKey(shiftMonth(k.slice(0, 7), 1), k.slice(8)) : k) };
+  }
   if (!Number.isInteger(startDay) || startDay < 1 || startDay > 28) bad();
   return {
-    v: 2, startDay,
+    v: 2, startDay, dueByCalendar: true,
     tx: s.tx.map(t => ({ id: str(t.id), type: kind(t.type), amount: pos(t.amount), cat: str(t.cat), note: str(t.note), date: date(t.date) })),
     recurring: s.recurring.map(r => {
       const item = { id: str(r.id), kind: kind(r.kind), name: str(r.name), amount: pos(r.amount), cat: str(r.cat), flex: r.flex === true, from: month(r.from), to: r.to ? month(r.to) : null };
